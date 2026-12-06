@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.9.9
+// @version      0.10.0
 // @description  Fortnite.gg locker tools and Fortnite.com free-item shop controls
 // @author       scworch
 // @updateURL    https://raw.githubusercontent.com/Scworch/EnhancedFNGG/main/EnhancedFNGG.user.js
@@ -2726,7 +2726,9 @@
 
   function mountHero() {
     if (!SHOP_RE.test(location.pathname)) { hero?.remove(); setFab(false); return; }
-    const h1 = [...document.querySelectorAll('h1')].find((h) => /item\s*shop/i.test(h.textContent || ''));
+    const headings = [...document.querySelectorAll('h1')];
+    const h1 = headings.find((h) => /item\s*shop|магазин\s*предметов/i.test(h.textContent || '')) ||
+      headings[0];
     const row = h1?.parentElement;
     if (!row) return;
     const buy = [...row.children].find((c) => c !== h1 && c.id !== 'pt-hero' && /v-bucks/i.test(c.textContent || ''));
