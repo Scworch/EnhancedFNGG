@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.11.0
-// @description  Fortnite.gg locker tools and import, plus Fortnite.com free-item shop controls
+// @version      0.12.0
+// @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
 // @homepageURL  https://github.com/ItsReepze/fngg-locker-importer
@@ -42,6 +42,16 @@
         'Keytars', 'Microphones', 'Auras', 'Builds', 'Decors', 'Trails', 'Boosts', 'Toys',
         'Other', 'Uncategorized'
     ];
+    const CATEGORY_LABEL_RU = {
+        Outfits: 'Образы', Emotes: 'Эмоции', Pickaxes: 'Кирки', 'Back Blings': 'Украшения на спину',
+        Gliders: 'Дельтапланы', Sidekicks: 'Компаньоны', Kicks: 'Кроссовки', Wraps: 'Обёртки',
+        'Loading Screens': 'Экраны загрузки', Music: 'Музыка', Contrails: 'Следы', Sprays: 'Спреи',
+        Emojis: 'Эмодзи', Banners: 'Баннеры', Bundles: 'Наборы', Cars: 'Машины', Decals: 'Наклейки',
+        Wheels: 'Колёса', 'Jam Tracks': 'Джем-треки', Basses: 'Басы', Drums: 'Ударные',
+        Guitars: 'Гитары', Keytars: 'Кейтары', Microphones: 'Микрофоны', Auras: 'Ауры',
+        Builds: 'Постройки', Decors: 'Декор', Trails: 'Следы', Boosts: 'Ускорители', Toys: 'Игрушки',
+        Other: 'Прочее', Uncategorized: 'Без категории'
+    };
     const DEFAULT_SETTINGS = {
         shop: true,
         advanced: false,
@@ -101,13 +111,13 @@
 
         const accountData = JSON.parse(accountRaw);
         if (!accountData || accountData.version !== DATA_VERSION || !accountData.entries) {
-            throw new Error('Stored extension data has an unsupported format.');
+            throw new Error('Сохранённые данные расширения имеют неподдерживаемый формат.');
         }
 
         const lockerRaw = localStorage.getItem(lockerKey);
         const lockerData = lockerRaw ? JSON.parse(lockerRaw) : emptyData();
         if (!lockerData || lockerData.version !== DATA_VERSION || !lockerData.entries) {
-            throw new Error('Stored locker data has an unsupported format.');
+            throw new Error('Сохранённые данные шкафчика имеют неподдерживаемый формат.');
         }
 
         lockerData.entries = { ...accountData.entries, ...lockerData.entries };
@@ -138,7 +148,7 @@
             typeof data.entries !== 'object' ||
             (data.operation !== null && typeof data.operation !== 'object')
         ) {
-            throw new Error('Stored extension data has an unsupported format.');
+            throw new Error('Сохранённые данные расширения имеют неподдерживаемый формат.');
         }
         return data;
     }
@@ -160,7 +170,7 @@
                 statistics: value.statistics !== false
             };
         } catch (error) {
-            console.error('[Enhanced Fortnite.gg] Could not read settings.', error);
+            console.error('[Enhanced Fortnite.gg] Не удалось прочитать настройки.', error);
             return { ...DEFAULT_SETTINGS };
         }
     }
@@ -169,8 +179,8 @@
         try {
             localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
         } catch (error) {
-            notify('Could not save extension settings in this browser.');
-            console.error('[Enhanced Fortnite.gg] Could not save settings.', error);
+            notify('Не удалось сохранить настройки расширения в браузере.');
+            console.error('[Enhanced Fortnite.gg] Не удалось сохранить настройки.', error);
         }
     }
 
@@ -460,7 +470,7 @@
             button = document.createElement('button');
             button.type = 'button';
             button.className = 'nav-item enhanced-fngg-settings-button';
-            button.textContent = 'Settings';
+            button.textContent = 'Настройки';
             button.setAttribute('aria-expanded', 'false');
             button.setAttribute('aria-controls', 'enhanced-fngg-settings-panel');
 
@@ -471,10 +481,10 @@
             panel.innerHTML = '<div class="enhanced-fngg-panel-title">Enhanced Fortnite.gg</div>';
 
             [
-                ['shop', 'Add current shop'],
+                ['shop', 'Добавлять предметы из магазина'],
                 ['advanced', 'Расширенный режим добавления'],
-                ['hideTracked', 'Hide items already added'],
-                ['statistics', 'Show locker statistics']
+                ['hideTracked', 'Скрывать уже добавленные предметы'],
+                ['statistics', 'Показывать статистику шкафчика']
             ].forEach(([key, label]) => {
                 const row = document.createElement('label');
                 row.className = 'enhanced-fngg-setting';
@@ -564,12 +574,12 @@
 
     function assertSignedIn() {
         if (unsafeWindow.IsLogged !== true) {
-            throw new Error('Sign in to Fortnite.gg before adding items to your locker.');
+            throw new Error('Сначала войдите на Fortnite.gg, чтобы добавлять предметы в шкафчик.');
         }
     }
 
     function itemNameFromCard(card) {
-        return card.querySelector('.fn-item-name')?.textContent.trim() || `Cosmetic ${card.dataset.id}`;
+        return card.querySelector('.fn-item-name')?.textContent.trim() || `Предмет ${card.dataset.id}`;
     }
 
     function collectShopOffers() {
@@ -643,20 +653,20 @@
 
     async function fetchOfferMetadata(id, progress) {
         if (typeof unsafeWindow.api !== 'function') {
-            throw new Error('Fortnite.gg item details are unavailable on this page.');
+            throw new Error('На этой странице недоступны данные предметов Fortnite.gg.');
         }
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             const controller = new unsafeWindow.AbortController();
             const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
             try {
-                progress(`Reading item type (${attempt}/${MAX_ATTEMPTS})…`);
+                progress(`Загрузка типа предмета (${attempt}/${MAX_ATTEMPTS})…`);
                 const response = await unsafeWindow.api(`/item-details?id=${encodeURIComponent(id)}&shop`, {
                     signal: controller.signal
                 });
                 if (response.status === 429 && attempt < MAX_ATTEMPTS) {
                     const waitMs = retryAfterMs(response.headers.get('Retry-After')) || Math.min(1000 * (2 ** (attempt - 1)), 8000);
                     if (waitMs > MAX_RETRY_AFTER_MS) {
-                        throw new Error('Fortnite.gg asked the extension to wait too long. Continue the operation later.');
+                        throw new Error('Fortnite.gg просит подождать слишком долго. Продолжите операцию позже.');
                     }
                     await delay(waitMs);
                     continue;
@@ -665,24 +675,24 @@
                     await delay(Math.min(1000 * (2 ** (attempt - 1)), 8000));
                     continue;
                 }
-                if (!response.ok) throw new Error(`Could not load item details (HTTP ${response.status}).`);
+                if (!response.ok) throw new Error(`Не удалось загрузить данные предмета (HTTP ${response.status}).`);
                 const details = await response.json();
                 const detailDocument = new DOMParser().parseFromString(details.r || '', 'text/html');
                 const typeText = detailDocument.querySelector('.fn-detail-type')?.textContent.trim();
-                if (!typeText) throw new Error('Fortnite.gg did not provide the cosmetic type.');
+                if (!typeText) throw new Error('Fortnite.gg не указал тип косметического предмета.');
                 const category = categoryFromType(typeText);
                 const price = extractVbucksPrice(detailDocument);
                 const components = category === 'Bundles' ? parseBundleComponents(details.l || '') : [];
                 if (category === 'Bundles' && !components.length) {
-                    throw new Error('Fortnite.gg did not provide the bundle contents.');
+                    throw new Error('Fortnite.gg не предоставил состав набора.');
                 }
                 return { category, components, price };
             } catch (error) {
                 if (
                     attempt === MAX_ATTEMPTS ||
-                    error.message.startsWith('Could not load') ||
-                    error.message.startsWith('Fortnite.gg asked') ||
-                    error.message.startsWith('Fortnite.gg did not')
+                    error.message.startsWith('Не удалось загрузить') ||
+                    error.message.startsWith('Fortnite.gg просит') ||
+                    error.message.startsWith('Fortnite.gg не')
                 ) {
                     throw error;
                 }
@@ -691,7 +701,7 @@
                 window.clearTimeout(timeout);
             }
         }
-        throw new Error('Could not load item type after several attempts.');
+        throw new Error('Не удалось определить тип предмета после нескольких попыток.');
     }
 
     function costTotal(entries) {
@@ -724,7 +734,7 @@
     }
 
     function formatVbucks(amount) {
-        return new Intl.NumberFormat(undefined).format(amount);
+        return new Intl.NumberFormat('ru-RU').format(amount);
     }
 
     function hasKnownOfferPrice(entry) {
@@ -748,16 +758,16 @@
 
         try {
             const data = readData();
-            const totalText = `Estimated catalog value tracked: ${formatVbucks(costTotal(data.entries))} V-Bucks (not spent)`;
-            const countText = `${Object.keys(data.entries).length} unique cosmetic(s) tracked locally for ${currentLockerKey()}.` +
+            const totalText = `Учтённая стоимость косметики: ${formatVbucks(costTotal(data.entries))} В-баксов (не потрачено)`;
+            const countText = `Учитывается предметов: ${Object.keys(data.entries).length} для шкафчика ${currentLockerKey()}.` +
                 (metadataBackfillProgress
-                    ? ` ${metadataBackfillProgress.failed ? 'Catalog price lookup paused at' : 'Catalog price lookup'} ${metadataBackfillProgress.current}/${metadataBackfillProgress.total}.`
+                    ? ` ${metadataBackfillProgress.failed ? 'Загрузка цен приостановлена на' : 'Загрузка цен'} ${metadataBackfillProgress.current}/${metadataBackfillProgress.total}.`
                     : '');
             const categoryCounts = countByCategory(data.entries);
             const categoryText = CATEGORY_ORDER
                 .filter(category => categoryCounts[category])
-                .map(category => `${categoryCounts[category]} ${category}`)
-                .join(', ') || 'No extension-added cosmetics yet.';
+                .map(category => `${categoryCounts[category]} ${CATEGORY_LABEL_RU[category] || category}`)
+                .join(', ') || 'Пока нет предметов, добавленных расширением.';
             const hadError = Boolean(stats.dataset.errorText);
             delete stats.dataset.errorText;
             if (
@@ -774,13 +784,13 @@
             details.textContent = countText;
             const categories = document.createElement('div');
             categories.className = 'enhanced-fngg-category-list';
-            categories.setAttribute('aria-label', 'Cosmetics added by category');
+            categories.setAttribute('aria-label', 'Добавленные предметы по категориям');
             categories.setAttribute('role', 'list');
             if (Object.keys(categoryCounts).length) {
                 CATEGORY_ORDER.filter(category => categoryCounts[category]).forEach(category => {
                     const count = document.createElement('span');
                     count.setAttribute('role', 'listitem');
-                    count.textContent = `${formatVbucks(categoryCounts[category])} ${category}`;
+                    count.textContent = `${formatVbucks(categoryCounts[category])} ${CATEGORY_LABEL_RU[category] || category}`;
                     categories.appendChild(count);
                 });
             } else {
@@ -791,11 +801,11 @@
             }
             stats.append(details, categories);
         } catch (error) {
-            const errorText = 'Could not load local extension statistics.';
+            const errorText = 'Не удалось загрузить локальную статистику расширения.';
             if (stats.dataset.errorText !== errorText) {
                 stats.dataset.errorText = errorText;
                 stats.textContent = errorText;
-                console.error('[Enhanced Fortnite.gg] Could not load statistics.', error);
+                console.error('[Enhanced Fortnite.gg] Не удалось загрузить статистику.', error);
             }
         }
     }
@@ -838,8 +848,8 @@
             metadataBackfillProgress = null;
         } catch (error) {
             if (metadataBackfillProgress) metadataBackfillProgress.failed = true;
-            notify(`Some category counts could not be updated: ${error.message}`, 'error');
-            console.error('[Enhanced Fortnite.gg] Could not update previous item categories.', error);
+            notify(`Не удалось обновить категории некоторых предметов: ${error.message}`, 'error');
+            console.error('[Enhanced Fortnite.gg] Не удалось обновить категории ранее добавленных предметов.', error);
         } finally {
             metadataBackfillRunning = false;
             updateLockerStats();
@@ -858,7 +868,7 @@
         status.dataset.current = String(currentValue);
         status.dataset.total = String(totalValue);
         status.textContent = Number.isFinite(current) && Number.isFinite(total) && total > 0
-            ? `Added ${currentValue} of ${totalValue}`
+            ? `Добавлено: ${currentValue} из ${totalValue}`
             : '';
     }
 
@@ -882,7 +892,7 @@
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'button enhanced-fngg-add-shop';
-            button.textContent = 'Add shop to locker';
+            button.textContent = 'Добавить предметы магазина в шкафчик';
             button.addEventListener('click', startShopAddition);
             tools.appendChild(button);
             const status = document.createElement('div');
@@ -902,7 +912,7 @@
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = 'button enhanced-fngg-resume';
-                    button.textContent = 'Continue interrupted operation';
+                    button.textContent = 'Продолжить прерванную операцию';
                     button.addEventListener('click', resumeShopAddition);
                     tools.insertBefore(button, tools.querySelector('.enhanced-fngg-progress'));
                 }
@@ -916,7 +926,7 @@
             }
             const addButton = tools.querySelector('.enhanced-fngg-add-shop');
             addButton.disabled = Boolean(data.operation) || queueRunning || unsafeWindow.IsLogged !== true;
-            addButton.title = unsafeWindow.IsLogged !== true ? 'Sign in to Fortnite.gg first' : '';
+            addButton.title = unsafeWindow.IsLogged !== true ? 'Сначала войдите на Fortnite.gg' : '';
         } catch (error) {
             notify(error.message, 'error');
         }
@@ -959,7 +969,7 @@
             updateLockerControls();
         });
         const hideText = document.createElement('span');
-        hideText.textContent = 'Hide items already added';
+        hideText.textContent = 'Скрывать уже добавленные предметы';
         hideLabel.append(hideCheckbox, hideText);
 
         const addButton = document.createElement('button');
@@ -970,7 +980,7 @@
         const clearButton = document.createElement('button');
         clearButton.type = 'button';
         clearButton.className = 'button enhanced-fngg-clear-range';
-        clearButton.textContent = 'Clear selection';
+        clearButton.textContent = 'Сбросить выбор';
         clearButton.addEventListener('click', () => {
             lockerRange = { selecting: false, firstId: null, lastId: null, ids: [] };
             updateLockerControls();
@@ -1084,39 +1094,39 @@
         const hideCheckbox = bar.querySelector('.enhanced-fngg-hide-tracked input');
         if (hideCheckbox.checked !== settings.hideTracked) hideCheckbox.checked = settings.hideTracked;
         const selectLabel = lockerRange.selecting
-            ? 'Cancel range'
-            : lockerRange.ids.length ? 'Change range' : 'Select range';
+            ? 'Отменить выбор'
+            : lockerRange.ids.length ? 'Изменить диапазон' : 'Выбрать диапазон';
         if (selectButton.textContent !== selectLabel) selectButton.textContent = selectLabel;
         selectButton.disabled = Boolean(lockerRangeProgress);
         hideCheckbox.disabled = Boolean(lockerRangeProgress);
         if (lockerRangeProgress) {
             const progressText = lockerRangeProgress.current > lockerRangeProgress.completed
-                ? `Adding ${lockerRangeProgress.current}/${lockerRangeProgress.total}: ${lockerRangeProgress.name}`
+                ? `Добавление «${lockerRangeProgress.name}» (${lockerRangeProgress.current}/${lockerRangeProgress.total})`
                 : lockerRangeProgress.current
-                    ? `Added ${lockerRangeProgress.completed}/${lockerRangeProgress.total}`
-                    : `Preparing 0/${lockerRangeProgress.total}`;
+                    ? `Добавлено ${lockerRangeProgress.completed}/${lockerRangeProgress.total}`
+                    : `Подготовка 0/${lockerRangeProgress.total}`;
             if (status.textContent !== progressText) status.textContent = progressText;
         } else if (lockerRange.selecting) {
             const statusText = lockerRange.firstId
-                ? `Selected: ${lockerRange.ids.length}. First: ${cards.find(card => lockerItemId(card) === lockerRange.firstId)?.querySelector('.item-icon-name')?.textContent.trim() || lockerRange.firstId}. Select the last icon.`
-                : 'Selected: 0. Select the first icon, then the last icon in the range.';
+                ? `Выбрано: ${lockerRange.ids.length}. Первый предмет: ${cards.find(card => lockerItemId(card) === lockerRange.firstId)?.querySelector('.item-icon-name')?.textContent.trim() || lockerRange.firstId}. Выберите последний предмет.`
+                : 'Выбрано: 0. Выберите первый предмет, затем последний в диапазоне.';
             if (status.textContent !== statusText) status.textContent = statusText;
         } else {
-            const statusText = `Selected: ${lockerRange.ids.length}`;
+            const statusText = `Выбрано: ${lockerRange.ids.length}`;
             if (status.textContent !== statusText) status.textContent = statusText;
         }
 
         const action = rangeActionState(entries);
         const canRemove = action.addableCount === 0 && action.freeCount > 0;
         const actionLabel = canRemove
-            ? `Remove ${action.freeCount} from list`
-            : `Add ${action.addableCount} for Free`;
+            ? `Убрать из списка: ${action.freeCount}`
+            : `Добавить бесплатно: ${action.addableCount}`;
         const progressLabel = lockerRangeProgress
             ? lockerRangeProgress.current > lockerRangeProgress.completed
-                ? `Adding ${lockerRangeProgress.current}/${lockerRangeProgress.total}...`
+                ? `Добавление ${lockerRangeProgress.current}/${lockerRangeProgress.total}...`
                 : lockerRangeProgress.current
-                    ? `Added ${lockerRangeProgress.completed}/${lockerRangeProgress.total}`
-                    : `Preparing 0/${lockerRangeProgress.total}...`
+                    ? `Добавлено ${lockerRangeProgress.completed}/${lockerRangeProgress.total}`
+                    : `Подготовка 0/${lockerRangeProgress.total}...`
             : actionLabel;
         if (addButton.textContent !== progressLabel) addButton.textContent = progressLabel;
         if (lockerRangeProgress) addButton.setAttribute('aria-busy', 'true');
@@ -1152,15 +1162,15 @@
             button.classList.toggle('item-del-my-btn', tracked);
             const name = card.querySelector('.item-icon-name')?.textContent.trim() || id;
             button.title = optimistic
-                ? 'Adding to extension tracking…'
+                ? 'Добавление в список расширения…'
                 : entry?.source === 'free'
-                    ? 'Added for free; click to remove from the extension list'
-                    : tracked ? 'Already tracked by the extension' : 'Add to extension list for free';
+                    ? 'Добавлено бесплатно; нажмите, чтобы убрать из списка расширения'
+                    : tracked ? 'Уже учтено расширением' : 'Добавить в список расширения бесплатно';
             button.setAttribute('aria-label', optimistic
-                ? `Adding ${name} to the extension list`
+                ? `Добавление «${name}» в список расширения`
                 : entry?.source === 'free'
-                    ? `Remove ${name} from the extension list`
-                    : tracked ? `${name} is already tracked by the extension` : `Add ${name} to the extension list for free`);
+                    ? `Убрать «${name}» из списка расширения`
+                    : tracked ? `«${name}» уже учтён расширением` : `Добавить «${name}» в список расширения бесплатно`);
             button.disabled = Boolean(entry && entry.source !== 'manual' && entry.source !== 'free' && !optimistic);
         });
     }
@@ -1211,7 +1221,7 @@
                     if (data.entries[id]?.source === 'free') delete data.entries[id];
                 });
                 writeData(data);
-                notify(`${action.freeCount} item(s) removed from extension tracking.`, 'success');
+                notify(`Удалено из списка расширения: ${action.freeCount}.`, 'success');
                 lockerRange = { selecting: false, firstId: null, lastId: null, ids: [] };
             } else {
                 const addableIds = selectedIds.filter(id =>
@@ -1239,7 +1249,7 @@
                     const existing = data.entries[id];
                     const card = [...document.querySelectorAll('.locker-items .item-icon')]
                         .find(item => lockerItemId(item) === id);
-                    const name = card?.querySelector('.item-icon-name')?.textContent.trim() || `Cosmetic ${id}`;
+                    const name = card?.querySelector('.item-icon-name')?.textContent.trim() || `Предмет ${id}`;
                     lockerRangeProgress.current = added + 1;
                     lockerRangeProgress.name = name;
                     updateLockerControls();
@@ -1273,13 +1283,13 @@
                     updateLockerControls();
                     if (added < addableIds.length) await delay(REQUEST_DELAY_MS);
                 }
-                notify(`${added} item(s) added to extension tracking for free.`, 'success');
+                notify(`Добавлено в список расширения бесплатно: ${added}.`, 'success');
                 lockerRange = { selecting: false, firstId: null, lastId: null, ids: [] };
             }
             updateLockerControls();
             updateLockerStats();
         } catch (error) {
-            notify(error.message || 'Could not update the selected locker items.', 'error');
+            notify(error.message || 'Не удалось обновить выбранные предметы шкафчика.', 'error');
             console.error('[Enhanced Fortnite.gg] Could not update selected locker items.', error);
         } finally {
             optimisticButtons.forEach(lockerButton => delete lockerButton.dataset.optimistic);
@@ -1295,7 +1305,7 @@
         const card = button.closest('.item-icon');
         const id = card && lockerItemId(card);
         if (!id) {
-            notify('Could not identify this locker cosmetic.', 'error');
+            notify('Не удалось определить этот предмет шкафчика.', 'error');
             return;
         }
         button.setAttribute('aria-busy', 'true');
@@ -1306,9 +1316,9 @@
             if (existing?.source === 'free') {
                 delete data.entries[id];
                 writeData(data);
-                notify(`${existing.name} removed from extension tracking.`, 'success');
+                notify(`«${existing.name}» удалён из списка расширения.`, 'success');
             } else if (existing && existing.source !== 'manual') {
-                notify(`${existing.name} is already tracked by the extension.`);
+                notify(`«${existing.name}» уже учтён расширением.`);
             } else {
                 optimistic = true;
                 button.dataset.optimistic = 'added';
@@ -1322,7 +1332,7 @@
                     : await fetchOfferMetadata(id, () => {});
                 const offer = {
                     id,
-                    name: card.querySelector('.item-icon-name')?.textContent.trim() || `Cosmetic ${id}`,
+                    name: card.querySelector('.item-icon-name')?.textContent.trim() || `Предмет ${id}`,
                     kind: metadata.category === 'Bundles' ? 'bundle' : 'item',
                     category: metadata.category,
                     price: metadata.price ?? existing?.price ?? 0,
@@ -1339,12 +1349,12 @@
                 }
                 writeData(data);
                 delete button.dataset.optimistic;
-                notify(`${offer.name} added to extension tracking for free.`, 'success');
+                notify(`«${offer.name}» добавлен в список расширения бесплатно.`, 'success');
             }
             updateLockerControls();
             updateLockerStats();
         } catch (error) {
-            notify(error.message || 'Could not update this locker cosmetic.', 'error');
+            notify(error.message || 'Не удалось обновить этот предмет шкафчика.', 'error');
             console.error('[Enhanced Fortnite.gg] Could not update locker cosmetic.', error);
         } finally {
             if (optimistic) delete button.dataset.optimistic;
@@ -1399,7 +1409,7 @@
             ownedButton.className = 'item-add-my-btn enhanced-fngg-add-free';
             ownedButton.tabIndex = 0;
             ownedButton.setAttribute('role', 'button');
-            ownedButton.setAttribute('aria-label', 'Add this cosmetic to the extension tracker as free');
+            ownedButton.setAttribute('aria-label', 'Бесплатно учитывать этот предмет в списке расширения');
             ownedButton.addEventListener('click', event => {
                 event.stopPropagation();
                 addSingleItemForFree(ownedButton);
@@ -1415,7 +1425,7 @@
 
         const isFreeEntry = trackedEntry?.source === 'free';
         const alreadyTracked = trackedEntry && trackedEntry.source !== 'manual' && !isFreeEntry;
-        const buttonText = isFreeEntry ? 'Remove from list' : alreadyTracked ? 'Already tracked' : 'Add for Free';
+        const buttonText = isFreeEntry ? 'Убрать из списка' : alreadyTracked ? 'Уже учтено' : 'Добавить бесплатно';
         const state = `${isFreeEntry ? 'remove' : alreadyTracked ? 'tracked' : 'add'}:${buttonText}`;
         if (ownedButton.dataset.renderedState !== state) {
             ownedButton.textContent = buttonText;
@@ -1431,10 +1441,10 @@
         }
 
         ownedButton.title = isFreeEntry
-            ? 'Remove this item from the extension list.'
+            ? 'Убрать этот предмет из списка расширения.'
             : alreadyTracked
-                ? 'This cosmetic is already tracked by the extension.'
-                : 'Track this as a free item locally; this does not change your Fortnite.gg locker.';
+                ? 'Этот предмет уже учитывается расширением.'
+                : 'Бесплатно добавить предмет в локальный список; шкафчик Fortnite.gg не изменится.';
         ownedButton.setAttribute('aria-label', buttonText);
     }
 
@@ -1445,7 +1455,7 @@
             '.item-add-my-btn[data-type="locker"], .item-del-my-btn[data-type="locker"]'
         );
         const id = String(nativeButton?.dataset.id || new URLSearchParams(location.search).get('id') || '');
-        if (!/^\d+$/.test(id)) throw new Error('Could not identify this Fortnite.gg cosmetic.');
+        if (!/^\d+$/.test(id)) throw new Error('Не удалось определить этот предмет Fortnite.gg.');
 
         const parsedPrice = extractVbucksPrice(root);
         const components = [...(root?.querySelectorAll('.bundle-items a[href*="/cosmetics?id="]') || [])]
@@ -1454,7 +1464,7 @@
                 return match ? match[1] : null;
             })
             .filter(Boolean);
-        const name = root?.querySelector('.fn-detail-name')?.textContent.trim() || `Cosmetic ${id}`;
+        const name = root?.querySelector('.fn-detail-name')?.textContent.trim() || `Предмет ${id}`;
         const category = categoryFromType(root?.querySelector('.fn-detail-type')?.textContent);
         const isBundle = category === 'Bundles' || Boolean(root?.querySelector('.bundle-items'));
 
@@ -1472,16 +1482,16 @@
 
     function validateOffer(offer) {
         if (offer.kind === 'bundle' && !offer.components.length) {
-            throw new Error('Bundle contents are unavailable; the item was not added.');
+            throw new Error('Состав набора недоступен; предмет не добавлен.');
         }
         if (!Number.isSafeInteger(offer.price) || offer.price < 0) {
-            throw new Error('The cosmetic price could not be read safely.');
+            throw new Error('Не удалось безопасно определить цену предмета.');
         }
     }
 
     async function postLockerAdd(id) {
         if (typeof unsafeWindow.api !== 'function') {
-            throw new Error('Fortnite.gg locker actions are not available on this page.');
+            throw new Error('Действия со шкафчиком Fortnite.gg недоступны на этой странице.');
         }
         const controller = new unsafeWindow.AbortController();
         const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -1515,15 +1525,15 @@
     async function addOffer(offer, data, progress) {
         validateOffer(offer);
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            progress(`Adding ${offer.name} (${attempt}/${MAX_ATTEMPTS})…`);
+            progress(`Добавление «${offer.name}» (${attempt}/${MAX_ATTEMPTS})…`);
             let response;
             try {
                 response = await postLockerAdd(offer.id);
             } catch (error) {
                 if (error.name === 'AbortError') {
-                    throw Object.assign(new Error(`Timed out while adding ${offer.name}; check the locker before retrying.`), { uncertain: true });
+                    throw Object.assign(new Error(`Истекло время ожидания при добавлении «${offer.name}». Проверьте шкафчик перед повторной попыткой.`), { uncertain: true });
                 }
-                throw Object.assign(new Error(`Network error while adding ${offer.name}; check the locker before retrying.`), { uncertain: true });
+                throw Object.assign(new Error(`Ошибка сети при добавлении «${offer.name}». Проверьте шкафчик перед повторной попыткой.`), { uncertain: true });
             }
 
             if (response.ok) {
@@ -1535,9 +1545,9 @@
             if (response.status === 429 && attempt < MAX_ATTEMPTS) {
                 const waitMs = retryAfterMs(response.headers.get('Retry-After')) || Math.min(1000 * (2 ** (attempt - 1)), 8000);
                 if (waitMs > MAX_RETRY_AFTER_MS) {
-                    throw new Error('Fortnite.gg asked the extension to wait too long. The operation is paused; continue later.');
+                    throw new Error('Fortnite.gg просит подождать слишком долго. Операция приостановлена; продолжите позже.');
                 }
-                progress(`Rate limited; retrying in ${Math.ceil(waitMs / 1000)} second(s)…`);
+                progress(`Слишком много запросов. Повтор через ${Math.ceil(waitMs / 1000)} сек.…`);
                 await delay(waitMs);
                 continue;
             }
@@ -1549,14 +1559,14 @@
 
             if (response.status >= 500 && response.status <= 599) {
                 throw Object.assign(
-                    new Error(`Fortnite.gg returned HTTP ${response.status} for ${offer.name}; check the locker before retrying.`),
+                    new Error(`Fortnite.gg вернул HTTP ${response.status} для «${offer.name}». Проверьте шкафчик перед повторной попыткой.`),
                     { uncertain: true }
                 );
             }
 
-            throw new Error(`Fortnite.gg rejected ${offer.name} (HTTP ${response.status}); the operation is paused.`);
+            throw new Error(`Fortnite.gg отклонил запрос для «${offer.name}» (HTTP ${response.status}); операция приостановлена.`);
         }
-        throw new Error(`Could not confirm adding ${offer.name}; the operation is paused.`);
+        throw new Error(`Не удалось подтвердить добавление «${offer.name}»; операция приостановлена.`);
     }
 
     function retryAfterMs(value) {
@@ -1579,7 +1589,7 @@
             const owned = lockerItems();
             const data = readData();
             if (data.operation) {
-                notify('An interrupted operation already exists. Continue it first.', 'error');
+                notify('Уже есть прерванная операция. Сначала продолжите её.', 'error');
                 return;
             }
 
@@ -1587,11 +1597,11 @@
                 (!owned || !owned.has(offer.id)) && !data.entries[offer.id]
             );
             if (!candidates.length) {
-                notify('No new V-Bucks shop offers are available to add.');
+                notify('В магазине нет новых предложений за В-баксы для добавления.');
                 return;
             }
 
-            if (!window.confirm(`Are you sure you want to add ${candidates.length} cosmetics to your locker?`)) {
+            if (!window.confirm(`Добавить в шкафчик предметов: ${candidates.length}?`)) {
                 return;
             }
 
@@ -1605,7 +1615,7 @@
             writeData(data);
             await runShopQueue();
         } catch (error) {
-            notify(error.message || 'Could not start the shop operation.', 'error');
+            notify(error.message || 'Не удалось запустить операцию добавления предметов магазина.', 'error');
             console.error('[Enhanced Fortnite.gg] Could not start shop addition.', error);
         }
     }
@@ -1615,7 +1625,7 @@
             assertSignedIn();
             await runShopQueue();
         } catch (error) {
-            notify(error.message || 'Could not continue the shop operation.', 'error');
+            notify(error.message || 'Не удалось продолжить операцию магазина.', 'error');
             console.error('[Enhanced Fortnite.gg] Could not resume shop addition.', error);
         }
     }
@@ -1662,11 +1672,11 @@
 
             if (operation.uncertain) {
                 const shouldRetry = window.confirm(
-                    `The previous request for "${offer.name}" did not return a confirmation. ` +
-                    'Check your locker first. Retry this item only if it is not already there?'
+                    `Предыдущий запрос для «${offer.name}» не получил подтверждения. ` +
+                    'Сначала проверьте шкафчик. Повторить запрос, только если предмета там нет?'
                 );
                 if (!shouldRetry) {
-                    setProgress('Paused: verify the last item in your locker before continuing.', operation.nextIndex, operation.items.length);
+                    setProgress('Приостановлено: перед продолжением проверьте последний предмет в шкафчике.', operation.nextIndex, operation.items.length);
                     return;
                 }
                 operation.uncertain = false;
@@ -1675,7 +1685,7 @@
             }
 
             if (!offer.category || (offer.kind === 'bundle' && !offer.components.length)) {
-                setProgress(`Reading type and bundle details for ${offer.name}…`, operation.nextIndex, operation.items.length);
+                setProgress(`Получение типа и состава набора «${offer.name}»…`, operation.nextIndex, operation.items.length);
                 try {
                     const metadata = await fetchOfferMetadata(offer.id, message => {
                         setProgress(`${message} ${operation.nextIndex + 1}/${operation.items.length}`, operation.nextIndex, operation.items.length);
@@ -1686,8 +1696,8 @@
                     writeData(data);
                     await delay(REQUEST_DELAY_MS);
                 } catch (error) {
-                    notify(error.message || `Could not read details for ${offer.name}.`, 'error');
-                    setProgress(`Paused before adding ${offer.name}.`, operation.nextIndex, operation.items.length);
+                    notify(error.message || `Не удалось получить сведения о предмете «${offer.name}».`, 'error');
+                    setProgress(`Приостановлено перед добавлением «${offer.name}».`, operation.nextIndex, operation.items.length);
                     return;
                 }
             }
@@ -1701,7 +1711,7 @@
                 operation.uncertainId = error.uncertain ? offer.id : null;
                 writeData(data);
                 notify(error.message, 'error');
-                setProgress(`Paused: ${operation.nextIndex} of ${operation.items.length} offer(s) confirmed.`, operation.nextIndex, operation.items.length);
+                setProgress(`Приостановлено: подтверждено ${operation.nextIndex} из ${operation.items.length} предложений.`, operation.nextIndex, operation.items.length);
                 updateShopControls();
                 updateLockerStats();
                 return;
@@ -1713,7 +1723,7 @@
             owned?.add(offer.id);
             writeData(data);
             updateLockerStats();
-            setProgress(`Added ${operation.nextIndex} of ${operation.items.length} offer(s).`, operation.nextIndex, operation.items.length);
+            setProgress(`Добавлено предложений: ${operation.nextIndex} из ${operation.items.length}.`, operation.nextIndex, operation.items.length);
             await delay(REQUEST_DELAY_MS);
         }
 
@@ -1721,7 +1731,7 @@
         writeData(data);
         updateShopControls();
         updateLockerStats();
-        notify('Shop offers were added and recorded locally.', 'success');
+        notify('Предложения магазина добавлены и сохранены в локальном списке.', 'success');
     }
 
     function addSingleItemForFree(button) {
@@ -1738,11 +1748,11 @@
                 writeData(data);
                 updateSingleItemButton();
                 updateLockerStats();
-                notify(`${existing.name} removed from extension tracking.`, 'success');
+                notify(`«${existing.name}» удалён из списка расширения.`, 'success');
                 return;
             }
             if (existing && existing.source !== 'manual') {
-                notify(`${existing.name} is already tracked by the extension.`);
+                notify(`«${existing.name}» уже учтён расширением.`);
                 return;
             }
 
@@ -1765,9 +1775,9 @@
             writeData(data);
             updateSingleItemButton();
             updateLockerStats();
-            notify(`${offer.name} added to extension tracking for free.`, 'success');
+            notify(`«${offer.name}» добавлен в список расширения бесплатно.`, 'success');
         } catch (error) {
-            notify(error.message || 'Could not add this cosmetic to extension tracking.', 'error');
+            notify(error.message || 'Не удалось добавить этот предмет в список расширения.', 'error');
             console.error('[Enhanced Fortnite.gg] Could not add free cosmetic to tracking.', error);
         } finally {
             button.removeAttribute('aria-busy');
@@ -1782,7 +1792,7 @@
         updateLockerControls();
         updateLockerStats();
         backfillCategoryMetadata().catch(error => {
-            notify(`Category counts could not be updated: ${error.message}`, 'error');
+            notify(`Не удалось обновить категории предметов: ${error.message}`, 'error');
             console.error('[Enhanced Fortnite.gg] Category update failed.', error);
         });
     }
@@ -3084,8 +3094,6 @@
             toMyLocker: 'To My Locker', openLocker: 'Open your locker to start', lockerImporter: 'Locker Importer',
             desktopOnly: 'Desktop Only', notSupportedMobile: 'Not supported on mobile',
             mobileDesc: 'This tool needs a desktop browser (Chrome, Firefox or Edge) with the Tampermonkey extension installed.',
-            freeTool: 'Free tool', share: '\ud83d\udce4 Share',
-            copyLink: 'Copy install link',
             tryAgain: 'Try again', connecting: 'Connecting...', processing: 'Processing...', sorting: 'Sorting...',
             loadingCosmetics: 'Loading cosmetics', loadingLocker: 'Loading locker...', loadingBanners: 'Loading banners...',
             gettingItems: 'Getting fortnite.gg items...', checkingFngg: 'Checking fortnite.gg login...', building: 'Building import data...',
@@ -3096,13 +3104,11 @@
             fnggUnreachable: 'fortnite.gg not reachable', fnggBlocked: 'fortnite.gg blocked the request (403). On Chrome, enable Developer Mode in Tampermonkey, or use Firefox. See the GitHub README.', noItems: 'No items found',
             lockerTooLarge: 'Locker too large', pakoBlocked: 'Compression library blocked. Allow cdnjs.cloudflare.com and reload.',
             importFailed: 'Import failed, please try again',
-            linkCopied: 'Install link copied, thanks for sharing! \u2764\ufe0f',
             couldntCopy: 'Couldn\u2019t copy', reportCopied: 'Report copied!',
             settings: 'Settings', settingsGeneral: 'General', autoLogoutLbl: 'Auto-logout after import', autoLogoutDesc: 'Clears your Epic token once the import is done (recommended)',
             languageLbl: 'Language', langAuto: 'Auto', close: 'Close',
             tokenLeft: 'left',
             modalReady: ' items are ready to import.',
-            review: 'Enjoying this tool? A quick review on Greasyfork helps a lot \u2b50',
             updateAvail: '\u2b06 Update', updateTitle: 'A new version is available',
             warnFewMatches: 'Warning: very few items matched. The script may need an update. Check Greasyfork!',
             infoWhatH: '\ud83c\udfaf What does this do?',
@@ -3117,9 +3123,6 @@
             alreadyInLocker: 'already in locker',
             totalWord: 'total', addedWord: 'added',
             continueBtn: 'Continue',
-            shareLocker: 'Share your locker',
-            shareText1: 'Check out my Fortnite locker! \ud83c\udf92 {N} items:', shareText2: 'Want to import your locker too? Free, one click:',
-            copiedShort: 'Copied!',
             epicApiError: 'Epic API error ({n})', copy: 'Copy',
             updatedTo: '\u2728 Updated to v',
             restartTour: 'Restart tour',
@@ -3145,8 +3148,6 @@
             presetsDelete: 'Delete', presetsSaved: 'Preset “{name}” saved.',
             presetsDeleted: 'Preset deleted.', presetsOverwrite: 'Overwrite preset “{name}”?',
             presetsExport: 'Export', presetsImport: 'Import', presetsExported: 'Presets copied to clipboard.', presetsImportPrompt: 'Paste exported presets here:', presetsImported: '{n} presets imported.', presetsImportFail: 'Invalid preset data.',
-            statsWishlistH: '🎯 Wishlist', statsWishlistOwned: 'You own {x} of {y} wishlisted items',
-            wlClear: 'Clear owned ({n})', wlClearConfirm: 'Remove {n} owned items from your wishlist?', wlCleared: 'Removed {n} items from your wishlist.',
             statsCollectionH: '📦 Collection', statsCollectionTotal: 'Owned: {n}', shopWishlist: '{n} wishlist items in the shop',
             impItems: '{n} items imported', impNew: '+{n} new', impAlready: '{n} already in locker', impProcessed: 'Total processed',
             impSkipped: '{n} backend items skipped', impQuests: 'Quests & challenges', impVehicles: 'Vehicles', impSystem: 'System & tokens',
@@ -3209,15 +3210,18 @@
     var LANG = (function() {
         try {
             var saved = JSON.parse(GM_getValue('fngg_settings', '{}')).lang;
+            if (saved === 'auto') {
+                return normLang(document.documentElement.lang) || normLang(navigator.language) || 'ru';
+            }
             if (saved && AVAILABLE_LANGS.indexOf(saved) !== -1) {return saved;}
         } catch(e) {}
-        return normLang(document.documentElement.lang) || normLang(navigator.language) || 'en';
+        return 'ru';
     })();
 
     var IS_RTL = (LANG === 'ar');
 
     function langOptions() {
-        var cur = getSettings().lang || 'auto';
+        var cur = getSettings().lang || 'ru';
         var html = '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>' + esc(t('langAuto') + ' (' + (LANG_NAMES[LANG] || LANG) + ')') + '</option>';
         for (var i = 0; i < AVAILABLE_LANGS.length; i++) {
             var code = AVAILABLE_LANGS[i];
@@ -3233,8 +3237,6 @@
     var switchToken = 'OThmN2U0MmMyZTNhNGY4NmE3NGViNDNmYmI0MWVkMzk6MGEyNDQ5YTItMDAxYS00NTFlLWFmZWMtM2U4MTI5MDFjNGQ3';
     var epicBase = 'https://account-public-service-prod.ol.epicgames.com';
     var fnBase = 'https://fortnite-public-service-prod11.ol.epicgames.com';
-
-    var LOGO = 'data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiID8+CjxzdmcgYmFzZVByb2ZpbGU9InRpbnkiIGhlaWdodD0iMjA0OCIgdmVyc2lvbj0iMS4yIiB3aWR0aD0iMjA0OCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczpldj0iaHR0cDovL3d3dy53My5vcmcvMjAwMS94bWwtZXZlbnRzIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJncmFkaWVudCIgeDE9IjAiIHgyPSIxIiB5MT0iMCIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzhBMkJFMiIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwMEJGRkYiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTY5Nyw3MTMgTDY5Niw3MTQgTDY5Myw3MTQgTDY4OSw3MTggTDY4OSw4OTYgTDY5NCw5MDEgTDY5NCw5MDQgTDY5Niw5MDYgTDY5Nyw5MDYgTDY5OCw5MDcgTDY5OCw5MDggTDcwNCw5MTQgTDcwNSw5MTQgTDcwNiw5MTUgTDcwNiw5MTYgTDcxMCw5MjAgTDcxMSw5MjAgTDcxMiw5MjEgTDcxMiw5MjIgTDczMSw5NDEgTDczMSw5NDQgTDc0MSw5NTQgTDc0Miw5NTQgTDc0Myw5NTUgTDc0Myw5NTYgTDc0Niw5NTkgTDc0Nyw5NTkgTDc0OCw5NjAgTDc0OCw5NjEgTDc1NSw5NjggTDc1Niw5NjggTDc1Nyw5NjkgTDc1Nyw5NzAgTDc2MCw5NzMgTDc2MSw5NzMgTDc2Miw5NzQgTDc2Miw5NzUgTDc2OSw5ODIgTDc3MCw5ODIgTDc3MSw5ODMgTDc3MSw5ODQgTDc3NCw5ODcgTDc3NSw5ODcgTDc3Niw5ODggTDc3Niw5ODkgTDgwNSwxMDE4IEw4MDYsMTAxOCBMODA3LDEwMTkgTDgwNywxMDIwIEw4MTQsMTAyNyBMODE1LDEwMjcgTDgxNiwxMDI4IEw4MTYsMTAyOSBMODE5LDEwMzIgTDgyMCwxMDMyIEw4MjEsMTAzMyBMODIxLDEwMzQgTDgyOCwxMDQxIEw4MjksMTA0MSBMODMwLDEwNDIgTDgzMCwxMDQzIEw4MzcsMTA1MCBMODM4LDEwNTAgTDgzOSwxMDUxIEw4MzksMTA1MiBMODUwLDEwNjMgTDg1MSwxMDYzIEw4NTIsMTA2NCBMODUyLDEwNjUgTDg1OSwxMDcyIEw4NjAsMTA3MiBMODYxLDEwNzMgTDg2MSwxMDc0IEw4NjQsMTA3NyBMODY1LDEwNzcgTDg2NiwxMDc4IEw4NjYsMTA3OSBMODczLDEwODYgTDg3NCwxMDg2IEw4NzUsMTA4NyBMODc1LDEwODggTDg3OCwxMDkxIEw4NzksMTA5MSBMODgwLDEwOTIgTDg4MCwxMDkzIEw4ODcsMTEwMCBMODg4LDExMDAgTDg4OSwxMTAxIEw4ODksMTEwMiBMOTE4LDExMzEgTDkxOSwxMTMxIEw5MjAsMTEzMiBMOTIwLDExMzMgTDkyMywxMTM2IEw5MjQsMTEzNiBMOTI1LDExMzcgTDkyNSwxMTM4IEw5MzIsMTE0NSBMOTMzLDExNDUgTDkzNCwxMTQ2IEw5MzQsMTE0NyBMOTQ2LDExNTkgTDk0NywxMTU5IEw5NDgsMTE2MCBMOTQ4LDExNjEgTDk2MywxMTc2IEw5NjQsMTE3NiBMOTY1LDExNzcgTDk2NSwxMTc4IEw5NzcsMTE5MCBMOTc4LDExOTAgTDk3OSwxMTkxIEw5NzksMTE5MiBMOTgyLDExOTUgTDk4MywxMTk1IEw5ODQsMTE5NiBMOTg0LDExOTcgTDk4NywxMjAwIEw5ODcsMTIwMyBMOTg4LDEyMDQgTDk4OSwxMjA0IEw5OTAsMTIwNSBMOTkwLDEyMDYgTDk5MSwxMjA3IEw5OTIsMTIwNyBMOTkzLDEyMDggTDk5MywxMjA5IEw5OTQsMTIxMCBMOTk1LDEyMTAgTDk5NiwxMjExIEw5OTYsMTIxMiBMMTAwMCwxMjE2IEwxMDAxLDEyMTYgTDEwMDIsMTIxNyBMMTAwMiwxMjE4IEwxMDAzLDEyMTggTDEwMDQsMTIxOSBMMTAwNCwxMjIwIEwxMDA4LDEyMjQgTDEwMDksMTIyNCBMMTAxMCwxMjI1IEwxMDEwLDEyMjYgTDEwMTYsMTIzMiBMMTAxNywxMjMyIEwxMDE4LDEyMzMgTDEwMTgsMTIzNCBMMTAyMiwxMjM4IEwxMDIzLDEyMzggTDEwMjQsMTIzOSBMMTAyNCwxMjQwIEwxMDI1LDEyNDAgTDEwMjYsMTI0MSBMMTAyNiwxMjQyIEwxMDMwLDEyNDYgTDEwMzEsMTI0NiBMMTAzMiwxMjQ3IEwxMDMyLDEyNDggTDEwMzYsMTI1MiBMMTAzNywxMjUyIEwxMDM4LDEyNTMgTDEwMzgsMTI1NCBMMTAzOSwxMjU1IEwxMDQwLDEyNTUgTDEwNDEsMTI1NiBMMTA0MSwxMjU3IEwxMDQ0LDEyNjAgTDEwNDUsMTI2MCBMMTA0NiwxMjYxIEwxMDQ2LDEyNjIgTDEwNDcsMTI2MyBMMTA0OCwxMjYzIEwxMDQ5LDEyNjQgTDEwNDksMTI2NSBMMTA1MywxMjY5IEwxMDU0LDEyNjkgTDEwNTUsMTI3MCBMMTA1NSwxMjcxIEwxMDU5LDEyNzUgTDEwNjAsMTI3NSBMMTA2MSwxMjc2IEwxMDYxLDEyNzcgTDEwNjIsMTI3NyBMMTA2MywxMjc4IEwxMDYzLDEyNzkgTDEwNjcsMTI4MyBMMTA2OCwxMjgzIEwxMDY5LDEyODQgTDEwNjksMTI4NSBMMTA3NSwxMjkxIEwxMDc2LDEyOTEgTDEwNzcsMTI5MiBMMTA3NywxMjkzIEwxMDgxLDEyOTcgTDEwODIsMTI5NyBMMTA4MywxMjk4IEwxMDgzLDEyOTkgTDEwODksMTMwNSBMMTA5MCwxMzA1IEwxMDkxLDEzMDYgTDEwOTEsMTMwNyBMMTA5MiwxMzA4IEwxMDkzLDEzMDggTDEwOTQsMTMwOSBMMTA5NCwxMzEwIEwxMDk1LDEzMTEgTDEwOTYsMTMxMSBMMTA5NywxMzEyIEwxMDk3LDEzMTMgTDEwOTgsMTMxNCBMMTA5OSwxMzE0IEwxMTAwLDEzMTUgTDExMDAsMTMxNiBMMTEwNiwxMzIyIEwxMTA3LDEzMjIgTDExMDgsMTMyMyBMMTEwOCwxMzI0IEwxMTEyLDEzMjggTDExMTMsMTMyOCBMMTExNCwxMzI5IEwxMTE0LDEzMzAgTDExMjAsMTMzNiBMMTEyMSwxMzM2IEwxMTIyLDEzMzcgTDExMjIsMTMzOCBMMTEyNiwxMzQyIEwxMTI3LDEzNDIgTDExMjgsMTM0MyBMMTEyOCwxMzQ0IEwxMTM0LDEzNTAgTDExMzUsMTM1MCBMMTEzNiwxMzUxIEwxMTM2LDEzNTIgTDExNDAsMTM1NiBMMTE0MSwxMzU2IEwxMTQyLDEzNTcgTDExNDIsMTM1OCBMMTE1MSwxMzY3IEwxMTUyLDEzNjcgTDExNTMsMTM2OCBMMTE1MywxMzY5IEwxMTU0LDEzNzAgTDExNTUsMTM3MCBMMTE1NiwxMzcxIEwxMTU2LDEzNzIgTDExNTcsMTM3MyBMMTE1OCwxMzczIEwxMTU5LDEzNzQgTDExNTksMTM3NSBMMTE2NSwxMzgxIEwxMTY2LDEzODEgTDExNjcsMTM4MiBMMTE2NywxMzgzIEwxMTcxLDEzODcgTDExNzIsMTM4NyBMMTE3MywxMzg4IEwxMTczLDEzODkgTDExNzksMTM5NSBMMTE4MCwxMzk1IEwxMTgxLDEzOTYgTDExODEsMTM5NyBMMTE4NSwxNDAxIEwxMTg2LDE0MDEgTDExODcsMTQwMiBMMTE4NywxNDAzIEwxMTk5LDE0MTUgTDEyMDAsMTQxNSBMMTIwMSwxNDE2IEwxMjAxLDE0MTcgTDEyMDIsMTQxOCBMMTIwMywxNDE4IEwxMjA0LDE0MTkgTDEyMDQsMTQyMCBMMTIxMCwxNDI2IEwxMjExLDE0MjYgTDEyMTIsMTQyNyBMMTIxMiwxNDI4IEwxMjEzLDE0MjkgTDEyMTQsMTQyOSBMMTIxNSwxNDMwIEwxMjE1LDE0MzEgTDEyMTYsMTQzMiBMMTIxNywxNDMyIEwxMjE4LDE0MzMgTDEyMTgsMTQzNCBMMTIyMiwxNDM4IEwxMjIzLDE0MzggTDEyMjQsMTQzOSBMMTIyNCwxNDQwIEwxMjI1LDE0NDAgTDEyMjYsMTQ0MSBMMTIyNiwxNDQyIEwxMjMwLDE0NDYgTDEyMzEsMTQ0NiBMMTIzMiwxNDQ3IEwxMjMyLDE0NDggTDEyNTQsMTQ3MCBMMTI1NCwxNDcyIEwxMjU1LDE0NzMgTDEyNTUsMTQ3NCBMMTI1NiwxNDc0IEwxMjU3LDE0NzUgTDEyNTcsMTQ3NiBMMTI1OCwxNDc2IEwxMjYwLDE0NzggTDEyNjAsMTQ3OSBMMTI2MSwxNDgwIEwxMjYyLDE0ODAgTDEyNjMsMTQ4MSBMMTI2MywxNDgyIEwxMjY2LDE0ODUgTDEyNjcsMTQ4NSBMMTI2OSwxNDg3IEwxMjY5LDE0ODggTDEyNzIsMTQ5MSBMMTI3MywxNDkxIEwxMjc0LDE0OTIgTDEyNzQsMTQ5MyBMMTI3NSwxNDk0IEwxMjc2LDE0OTQgTDEyNzcsMTQ5NSBMMTI3NywxNDk2IEwxMjgwLDE0OTkgTDEyODEsMTQ5OSBMMTI4MywxNTAxIEwxMjgzLDE1MDIgTDEyODQsMTUwMyBMMTI4NSwxNTAzIEwxMjg2LDE1MDQgTDEyODYsMTUwNSBMMTI4NywxNTA1IEwxMjg4LDE1MDYgTDEyODgsMTUwNyBMMTI4OSwxNTA4IEwxMjkwLDE1MDggTDEyOTEsMTUwOSBMMTI5MSwxNTEwIEwxMjk0LDE1MTMgTDEyOTUsMTUxMyBMMTI5NiwxNTE0IEwxMjk2LDE1MTUgTDEyOTgsMTUxNyBMMTI5OSwxNTE3IEwxMzAwLDE1MTggTDEzMDAsMTUxOSBMMTMwMSwxNTE5IEwxMzAyLDE1MjAgTDEzMDIsMTUyMSBMMTMwMywxNTIyIEwxMzA0LDE1MjIgTDEzMDUsMTUyMyBMMTMwNSwxNTI0IEwxMzA2LDE1MjUgTDEzMDcsMTUyNSBMMTMwOCwxNTI2IEwxMzA4LDE1MjcgTDEzMTEsMTUzMCBMMTMxMiwxNTMwIEwxMzE0LDE1MzIgTDEzMTQsMTUzMyBMMTMxNywxNTM2IEwxMzE4LDE1MzYgTDEzMTksMTUzNyBMMTMxOSwxNTM4IEwxMzIwLDE1MzkgTDEzMjEsMTUzOSBMMTMyMiwxNTQwIEwxMzIyLDE1NDEgTDEzMjUsMTU0NCBMMTMyNiwxNTQ0IEwxMzI4LDE1NDYgTDEzMjgsMTU0NyBMMTMzMSwxNTUwIEwxMzMyLDE1NTAgTDEzMzMsMTU1MSBMMTMzMywxNTUyIEwxMzM0LDE1NTMgTDEzMzUsMTU1MyBMMTMzNiwxNTU0IEwxMzM2LDE1NTUgTDEzMzksMTU1OCBMMTM0MCwxNTU4IEwxMzQyLDE1NjAgTDEzNDIsMTU2MSBMMTM0OCwxNTY3IEwxMzQ5LDE1NjcgTDEzNTAsMTU2OCBMMTM1MCwxNTY5IEwxMzUzLDE1NzIgTDEzNTQsMTU3MiBMMTM1NSwxNTczIEwxMzU1LDE1NzQgTDEzNTYsMTU3NSBMMTM1NywxNTc1IEwxMzU5LDE1NzcgTDEzNTksMTU3OCBMMTM2MiwxNTgxIEwxMzYzLDE1ODEgTDEzNjQsMTU4MiBMMTM2NCwxNTgzIEwxMzY1LDE1ODQgTDEzNjYsMTU4NCBMMTM2NywxNTg1IEwxMzY3LDE1ODYgTDEzNzAsMTU4OSBMMTM3MSwxNTg5IEwxMzczLDE1OTEgTDEzNzMsMTU5MiBMMTM3NiwxNTk1IEwxMzc3LDE1OTUgTDEzNzgsMTU5NiBMMTM3OCwxNTk3IEwxMzc5LDE1OTggTDEzODAsMTU5OCBMMTM4MSwxNTk5IEwxMzgxLDE2MDAgTDEzODQsMTYwMyBMMTM4NSwxNjAzIEwxMzg3LDE2MDUgTDEzODcsMTYwNiBMMTM5MCwxNjA5IEwxMzkxLDE2MDkgTDEzOTIsMTYxMCBMMTM5MiwxNjE0IEwxMzkzLDE2MTUgTDEzOTQsMTYxNSBMMTM5OCwxNjE5IEwxMzk4LDE2MjAgTDEzOTksMTYyMCBMMTQwMCwxNjIxIEwxNDAyLDE2MjEgTDE0MDYsMTYyNSBMMTQwNiwxNjI4IEwxNDA3LDE2MjkgTDE0MDgsMTYyOSBMMTQxMiwxNjMzIEwxNDEyLDE2MzQgTDE0MTMsMTYzNCBMMTQxNCwxNjM1IEwxNDE3LDE2MzUgTDE0MTgsMTYzNiBMMTQxOCwxNjM3IEwxNDIwLDE2MzkgTDE0MjAsMTY0MSBMMTQyMSwxNjQyIEwxNDIxLDE2NDMgTDE0MjIsMTY0MyBMMTQyNSwxNjQ2IEwxNzU2LDE2NDYgTDE3NTcsMTY0NSBMMTc2MCwxNjQ1IEwxNzYxLDE2NDQgTDE3NjEsMTYzNyBMMTc2MCwxNjM3IEwxNzU5LDE2MzYgTDE3NTcsMTYzNiBMMTc1NiwxNjM1IEwxNzU2LDE2MzEgTDE3NTUsMTYzMSBMMTc1MywxNjI5IEwxNzUzLDE2MjggTDE3NTIsMTYyOCBMMTc1MSwxNjI3IEwxNzUxLDE2MjYgTDE3NTAsMTYyNSBMMTc0NywxNjI1IEwxNzQzLDE2MjEgTDE3NDMsMTYxOSBMMTc0MiwxNjE4IEwxNzQyLDE2MTcgTDE3NDEsMTYxNyBMMTczOSwxNjE1IEwxNzM5LDE2MTQgTDE3MzgsMTYxNCBMMTczNiwxNjEyIEwxNzM2LDE2MTEgTDE3MzMsMTYxMSBMMTcyOSwxNjA3IEwxNzI5LDE2MDUgTDE3MjgsMTYwNCBMMTcyOCwxNjAzIEwxNzI3LDE2MDMgTDE3MjUsMTYwMSBMMTcyNSwxNjAwIEwxNzI0LDE2MDAgTDE3MjIsMTU5OCBMMTcyMiwxNTk3IEwxNzIxLDE1OTcgTDE3MjAsMTU5NiBMMTcxOCwxNTk2IEwxNzE0LDE1OTIgTDE3MTQsMTU4OSBMMTcxMywxNTg5IEwxNzExLDE1ODcgTDE3MTEsMTU4NiBMMTcwOSwxNTg2IEwxNzA4LDE1ODUgTDE3MDcsMTU4NSBMMTY5OCwxNTc2IEwxNjk4LDE1NzUgTDE2OTcsMTU3NCBMMTY5NywxNTcyIEwxNjk2LDE1NzIgTDE2OTUsMTU3MSBMMTY5MywxNTcxIEwxNjg2LDE1NjQgTDE2ODYsMTU2MSBMMTY4NSwxNTYwIEwxNjg0LDE1NjAgTDE2ODMsMTU1OSBMMTY4MywxNTU4IEwxNjgyLDE1NTggTDE2ODEsMTU1NyBMMTY3OSwxNTU3IEwxNjc3LDE1NTUgTDE2NzYsMTU1NSBMMTY3NSwxNTU0IEwxNjc1LDE1NTMgTDE2NzIsMTU1MCBMMTY3MiwxNTQ4IEwxNjcxLDE1NDcgTDE2NzEsMTU0NiBMMTY2NywxNTQ2IEwxNjY2LDE1NDUgTDE2NjYsMTU0NCBMMTY2MywxNTQxIEwxNjYyLDE1NDEgTDE2NjEsMTU0MCBMMTY2MSwxNTM5IEwxNjU4LDE1MzYgTDE2NTgsMTUzNCBMMTY1NiwxNTMyIEwxNjUzLDE1MzIgTDE2NTIsMTUzMSBMMTY1MiwxNTMwIEwxNjUxLDE1MjkgTDE1OTksMTUyOSBMMTU5NiwxNTMyIEwxNTU4LDE1MzIgTDE1NTcsMTUzMSBMMTU1NywxNTMwIEwxNTU2LDE1MjkgTDE1NTUsMTUyOSBMMTU1MSwxNTI1IEwxNTUxLDE1MjQgTDE1NTAsMTUyNCBMMTU0MiwxNTE2IEwxNTQyLDE1MTUgTDE1NDEsMTUxNSBMMTUzNCwxNTA4IEwxNTM0LDE1MDcgTDE1MzMsMTUwNyBMMTUyOCwxNTAyIEwxNTI4LDE1MDEgTDE1MjcsMTUwMSBMMTUyNiwxNTAwIEwxNTI2LDE0OTkgTDE1MjUsMTQ5OCBMMTUyNCwxNDk4IEwxNTIzLDE0OTcgTDE1MjMsMTQ5NSBMMTUyNCwxNDk0IEwxNTQyLDE0OTQgTDE1NDIsMTQ5MyBMMTU0NCwxNDkxIEwxNTU4LDE0OTEgTDE1NjAsMTQ4OSBMMTU3NCwxNDg5IEwxNTc3LDE0ODYgTDE1ODAsMTQ4NiBMMTU4MSwxNDg1IEwxNjA5LDE0ODUgTDE2MTEsMTQ4MyBMMTYxNCwxNDgzIEwxNjE1LDE0ODIgTDE2MTksMTQ4MiBMMTYyMSwxNDgwIEwxNjIxLDE0NzggTDE2MTgsMTQ3NSBMMTYxOCwxNDc0IEwxNjEwLDE0NjYgTDE2MTAsMTQ2NSBMMTYwOSwxNDY1IEwxNjA3LDE0NjMgTDE2MDcsMTQ2MiBMMTYwNiwxNDYyIEwxNjAxLDE0NTcgTDE2MDEsMTQ1NiBMMTYwMCwxNDU2IEwxNTkyLDE0NDggTDE1OTEsMTQ0OCBMMTU5MCwxNDQ3IEwxNTg2LDE0NDcgTDE1ODQsMTQ0NSBMMTU1OSwxNDQ1IEwxNTU3LDE0NDcgTDE1MjQsMTQ0NyBMMTUyMywxNDQ4IEwxNTIyLDE0NDggTDE1MjIsMTQ0OSBMMTUyMSwxNDUwIEwxNDk1LDE0NTAgTDE0OTIsMTQ1MyBMMTQ3OCwxNDUzIEwxNDc1LDE0NTYgTDE0NzQsMTQ1NiBMMTQ2NywxNDQ5IEwxNDY3LDE0NDYgTDE0NjYsMTQ0NSBMMTQ2NSwxNDQ1IEwxNDY0LDE0NDQgTDE0NjQsMTQ0MyBMMTQ2MCwxNDM5IEwxNDYxLDE0MzggTDE0NzQsMTQzOCBMMTQ3NSwxNDM3IEwxNDc1LDE0MzYgTDE0NzYsMTQzNSBMMTQ4MiwxNDM1IEwxNDg1LDE0MzIgTDE1MTMsMTQzMiBMMTUxNSwxNDMwIEwxNTM5LDE0MzAgTDE1NDAsMTQyOSBMMTU0NCwxNDI5IEwxNTQ3LDE0MjYgTDE1NjYsMTQyNiBMMTU2NywxNDI1IEwxNTY3LDE0MTggTDE1NjUsMTQxNiBMMTU2NSwxNDE1IEwxNTY0LDE0MTUgTDE1NjIsMTQxMyBMMTU2MiwxNDEyIEwxNTU1LDE0MDUgTDE1NTQsMTQwNSBMMTU1MywxNDA0IEwxNTUzLDE0MDMgTDE1NTAsMTQwMCBMMTU0OSwxNDAwIEwxNTQ4LDEzOTkgTDE1NDgsMTM5OCBMMTUzMywxMzgzIEwxNTMyLDEzODMgTDE1MzEsMTM4MiBMMTUzMSwxMzgxIEwxNTI4LDEzNzggTDE1MjcsMTM3OCBMMTUyNiwxMzc3IEwxNTI2LDEzNzYgTDE1MjQsMTM3NCBMMTUyMSwxMzc0IEwxNTE2LDEzNjkgTDE1MDAsMTM2OSBMMTQ5NywxMzcyIEwxNDk0LDEzNzIgTDE0OTIsMTM3NCBMMTQ2NCwxMzc0IEwxNDYzLDEzNzUgTDE0NjMsMTM3NiBMMTQ2MiwxMzc3IEwxNDM3LDEzNzcgTDE0MzYsMTM3OCBMMTQzNSwxMzc4IEwxNDMzLDEzODAgTDE0MDcsMTM4MCBMMTQwNiwxMzgxIEwxNDA2LDEzODIgTDE0MDUsMTM4MyBMMTQwMCwxMzgzIEwxMzk5LDEzODIgTDEzOTksMTM4MSBMMTM5NiwxMzc4IEwxMzk1LDEzNzggTDEzOTQsMTM3NyBMMTM5MiwxMzc3IEwxMzkxLDEzNzYgTDEzOTEsMTM3NCBMMTM5MCwxMzczIEwxMzkwLDEzNzIgTDEzODcsMTM2OSBMMTM4NiwxMzY5IEwxMzg1LDEzNjggTDEzODUsMTM2NyBMMTM4NCwxMzY2IEwxMzgzLDEzNjYgTDEzODIsMTM2NSBMMTM4MiwxMzY0IEwxMzgxLDEzNjQgTDEzODAsMTM2MyBMMTM3NywxMzYzIEwxMzc2LDEzNjIgTDEzNzYsMTM1OCBMMTM3NSwxMzU4IEwxMzc0LDEzNTcgTDEzNzQsMTM1NiBMMTM3MywxMzU1IEwxMzcyLDEzNTUgTDEzNzEsMTM1NCBMMTM3MSwxMzUzIEwxMzcwLDEzNTIgTDEzNjksMTM1MiBMMTM2OCwxMzUxIEwxMzY4LDEzNTAgTDEzNjcsMTM0OSBMMTM2NCwxMzQ5IEwxMzYzLDEzNDggTDEzNjMsMTM0NSBMMTM2MSwxMzQzIEwxMzYwLDEzNDMgTDEzNTksMTM0MiBMMTM1OSwxMzQxIEwxMzU4LDEzNDEgTDEzNTcsMTM0MCBMMTM1NywxMzM5IEwxMzU2LDEzMzggTDEzNTMsMTMzOCBMMTM0OSwxMzM0IEwxMzQ5LDEzMzEgTDEzNDYsMTMyOCBMMTM0NiwxMzI2IEwxMzQ1LDEzMjUgTDEzNDUsMTMyNCBMMTM0NCwxMzI0IEwxMzQzLDEzMjMgTDEzNDMsMTMyMiBMMTM0MiwxMzIxIEwxMzM5LDEzMjEgTDEzMzcsMTMxOSBMMTMzNywxMzE2IEwxMzM2LDEzMTUgTDEzMzUsMTMxNSBMMTMzNCwxMzE0IEwxMzM0LDEzMTMgTDEzMzMsMTMxMyBMMTMzMSwxMzExIEwxMzMxLDEzMTAgTDEzMzAsMTMxMCBMMTMyOSwxMzA5IEwxMzI5LDEzMDggTDEzMjgsMTMwNyBMMTMyNSwxMzA3IEwxMzIzLDEzMDUgTDEzMjMsMTMwMiBMMTMyMiwxMzAxIEwxMzIxLDEzMDEgTDEzMjAsMTMwMCBMMTMyMCwxMjk5IEwxMzE5LDEyOTkgTDEzMTcsMTI5NyBMMTMxNywxMjk2IEwxMzE2LDEyOTYgTDEzMTQsMTI5NCBMMTMxNCwxMjkzIEwxMzExLDEyOTMgTDEzMDksMTI5MSBMMTMwOSwxMjg4IEwxMzA4LDEyODggTDEzMDYsMTI4NiBMMTMwNiwxMjg1IEwxMzA1LDEyODUgTDEzMDMsMTI4MyBMMTMwMywxMjgyIEwxMjk5LDEyODIgTDEyOTgsMTI4MSBMMTI5OCwxMjgwIEwxMjk3LDEyNzkgTDEyOTYsMTI3OSBMMTI5NSwxMjc4IEwxMjk1LDEyNzQgTDEyOTQsMTI3NCBMMTI5MiwxMjcyIEwxMjkyLDEyNzEgTDEyOTEsMTI3MCBMMTI5MCwxMjcwIEwxMjg5LDEyNjkgTDEyODksMTI2OCBMMTI4NiwxMjY4IEwxMjgzLDEyNjUgTDEyODIsMTI2NSBMMTI4MSwxMjY0IEwxMjgxLDEyNjAgTDEyODAsMTI2MCBMMTI3OCwxMjU4IEwxMjc4LDEyNTcgTDEyNzcsMTI1NiBMMTI3NiwxMjU2IEwxMjc1LDEyNTUgTDEyNzUsMTI1NCBMMTI3NCwxMjU0IEwxMjczLDEyNTMgTDEyNzEsMTI1MyBMMTI2OSwxMjUxIEwxMjY4LDEyNTEgTDEyNjcsMTI1MCBMMTI2NywxMjQ2IEwxMjY2LDEyNDYgTDEyNjMsMTI0MyBMMTI2MywxMjQyIEwxMjYyLDEyNDIgTDEyNjEsMTI0MSBMMTI2MSwxMjQwIEwxMjYwLDEyNDAgTDEyNTksMTIzOSBMMTI1NywxMjM5IEwxMjU2LDEyMzggTDEyNTYsMTIzNiBMMTI1NSwxMjM1IEwxMjU1LDEyMzQgTDEyNTQsMTIzNCBMMTI1MywxMjMzIEwxMjUzLDEyMzIgTDEyNTIsMTIzMSBMMTI1MSwxMjMxIEwxMjUwLDEyMzAgTDEyNTAsMTIyOSBMMTI0OSwxMjI4IEwxMjQ4LDEyMjggTDEyNDcsMTIyNyBMMTI0NywxMjI2IEwxMjQ2LDEyMjYgTDEyNDUsMTIyNSBMMTI0MywxMjI1IEwxMjQyLDEyMjQgTDEyNDIsMTIyMiBMMTI0MSwxMjIxIEwxMjQxLDEyMjAgTDEyNDAsMTIyMCBMMTIzOSwxMjE5IEwxMjM5LDEyMTggTDEyMzgsMTIxNyBMMTIzNywxMjE3IEwxMjM2LDEyMTYgTDEyMzYsMTIxNSBMMTIzNSwxMjE1IEwxMjMzLDEyMTMgTDEyMzMsMTIxMiBMMTIzMiwxMjExIEwxMjI5LDEyMTEgTDEyMjcsMTIwOSBMMTIyNywxMjA2IEwxMjI2LDEyMDYgTDEyMjQsMTIwNCBMMTIyNCwxMjAzIEwxMjIzLDEyMDMgTDEyMjIsMTIwMiBMMTIyMiwxMjAxIEwxMjIxLDEyMDEgTDEyMjAsMTIwMCBMMTIxOCwxMjAwIEwxMjE1LDExOTcgTDEyMTQsMTE5NyBMMTIxMywxMTk2IEwxMjEzLDExOTIgTDEyMTIsMTE5MiBMMTIxMCwxMTkwIEwxMjEwLDExODkgTDEyMDksMTE4OSBMMTIwOCwxMTg4IEwxMjA4LDExODcgTDEyMDcsMTE4NiBMMTIwNCwxMTg2IEwxMTk5LDExODEgTDExOTksMTE3OCBMMTE5OCwxMTc4IEwxMTk2LDExNzYgTDExOTYsMTE3NSBMMTE5NSwxMTc1IEwxMTk0LDExNzQgTDExOTQsMTE3MyBMMTE5MywxMTcyIEwxMTkwLDExNzIgTDExODgsMTE3MCBMMTE4OCwxMTY3IEwxMTg3LDExNjYgTDExODYsMTE2NiBMMTE4NSwxMTY1IEwxMTg1LDExNjQgTDExODQsMTE2NCBMMTE4MiwxMTYyIEwxMTgyLDExNjEgTDExODEsMTE2MSBMMTE4MCwxMTYwIEwxMTgwLDExNTkgTDExNzksMTE1OCBMMTE3OCwxMTU4IEwxMTc3LDExNTcgTDExNzcsMTE1NiBMMTE3NiwxMTU2IEwxMTc0LDExNTQgTDExNzQsMTE1MyBMMTE3MywxMTUyIEwxMTcyLDExNTIgTDExNzEsMTE1MSBMMTE3MSwxMTUwIEwxMTcwLDExNTAgTDExNjgsMTE0OCBMMTE2OCwxMTQ3IEwxMTY3LDExNDcgTDExNjUsMTE0NSBMMTE2NSwxMTQ0IEwxMTY0LDExNDQgTDExNjMsMTE0MyBMMTE2MywxMTQyIEwxMTYyLDExNDEgTDExNjEsMTE0MSBMMTE1OSwxMTM5IEwxMTU5LDExMzggTDExNTgsMTEzOCBMMTE1NywxMTM3IEwxMTU3LDExMzYgTDExNTYsMTEzNiBMMTE1NCwxMTM0IEwxMTU0LDExMzMgTDExNTMsMTEzMyBMMTE1MSwxMTMxIEwxMTUxLDExMzAgTDExNTAsMTEzMCBMMTE0OSwxMTI5IEwxMTQ5LDExMjggTDExNDgsMTEyNyBMMTE0NywxMTI3IEwxMTQ1LDExMjUgTDExNDUsMTEyNCBMMTE0NCwxMTI0IEwxMTQzLDExMjMgTDExNDMsMTEyMiBMMTE0MiwxMTIxIEwxMTQxLDExMjEgTDExNDAsMTEyMCBMMTE0MCwxMTE5IEwxMTM5LDExMTkgTDExMzcsMTExNyBMMTEzNywxMTE2IEwxMTM2LDExMTYgTDExMzUsMTExNSBMMTEzNSwxMTE0IEwxMTM0LDExMTMgTDExMzMsMTExMyBMMTEzMSwxMTExIEwxMTMxLDExMTAgTDExMzAsMTExMCBMMTEyOSwxMTA5IEwxMTI5LDExMDggTDExMjgsMTEwNyBMMTEyNywxMTA3IEwxMTI2LDExMDYgTDExMjYsMTEwNSBMMTEyNSwxMTA1IEwxMTIzLDExMDMgTDExMjMsMTEwMiBMMTEyMiwxMTAyIEwxMTIxLDExMDEgTDExMjEsMTEwMCBMMTEyMCwxMDk5IEwxMTE5LDEwOTkgTDExMTgsMTA5OCBMMTExOCwxMDk3IEwxMTE3LDEwOTcgTDExMTUsMTA5NSBMMTExNSwxMDk0IEwxMTE0LDEwOTMgTDExMTMsMTA5MyBMMTExMiwxMDkyIEwxMTEyLDEwOTEgTDExMTEsMTA5MSBMMTEwOSwxMDg5IEwxMTA5LDEwODggTDExMDgsMTA4OCBMMTEwNywxMDg3IEwxMTA3LDEwODQgTDEwOTcsMTA3NCBMMTA5NiwxMDc0IEwxMDk1LDEwNzMgTDEwOTUsMTA3MSBMMTA5NCwxMDcxIEwxMDg2LDEwNjMgTDEwODYsMTA2MiBMMTA4NSwxMDYyIEwxMDgxLDEwNTggTDEwODEsMTA1NyBMMTA4MCwxMDU3IEwxMDcyLDEwNDkgTDEwNzIsMTA0OCBMMTA2OSwxMDQ4IEwxMDY3LDEwNDYgTDEwNjcsMTA0MyBMMTA2NiwxMDQzIEwxMDU4LDEwMzUgTDEwNTgsMTAzNCBMMTA1NCwxMDM0IEwxMDUzLDEwMzMgTDEwNTMsMTAzMiBMMTA1MiwxMDMxIEwxMDUxLDEwMzEgTDEwNTAsMTAzMCBMMTA1MCwxMDI5IEwxMDQ5LDEwMjkgTDEwNDgsMTAyOCBMMTA0OCwxMDI2IEwxMDQ3LDEwMjUgTDEwNDcsMTAyNCBMMTA0NiwxMDIzIEwxMDQzLDEwMjMgTDEwNDEsMTAyMSBMMTA0MSwxMDIwIEwxMDQwLDEwMjAgTDEwMzksMTAxOSBMMTAzOSwxMDE4IEwxMDM4LDEwMTcgTDEwMzcsMTAxNyBMMTAzNiwxMDE2IEwxMDM2LDEwMTUgTDEwMzUsMTAxNSBMMTAzMywxMDEzIEwxMDMzLDEwMTIgTDEwMzIsMTAxMiBMMTAzMSwxMDExIEwxMDMxLDEwMTAgTDEwMzAsMTAwOSBMMTAyOSwxMDA5IEwxMDI4LDEwMDggTDEwMjgsMTAwNyBMMTAyNywxMDA2IEwxMDI2LDEwMDYgTDEwMjUsMTAwNSBMMTAyNSwxMDA0IEwxMDIyLDEwMDEgTDEwMjIsOTk4IEwxMDIxLDk5OCBMMTAxMyw5OTAgTDEwMTMsOTg5IEwxMDEyLDk4OSBMMTAwOCw5ODUgTDEwMDgsOTg0IEwxMDA2LDk4NCBMMTAwNSw5ODMgTDEwMDUsOTgyIEwxMDAxLDk3OCBMOTk4LDk3OCBMOTk3LDk3NyBMOTk3LDk3NCBMOTk0LDk3MSBMOTk0LDk3MCBMOTkzLDk3MCBMOTkxLDk2OCBMOTkxLDk2NyBMOTkwLDk2NyBMOTg1LDk2MiBMOTg1LDk2MSBMOTg0LDk2MSBMOTc3LDk1NCBMOTc3LDk1MyBMOTc2LDk1MyBMOTY4LDk0NSBMOTY4LDk0NCBMOTY3LDk0NCBMOTYzLDk0MCBMOTYzLDkzOSBMOTYyLDkzOCBMOTYxLDkzOCBMOTYwLDkzNyBMOTYwLDkzMCBMOTYyLDkyOCBMOTYzLDkyOCBMOTYzLDkyNCBMOTY0LDkyMyBMOTY1LDkyMyBMOTY2LDkyMiBMOTY2LDkxOSBMOTY4LDkxNyBMOTY4LDkxNiBMOTcwLDkxNCBMOTcxLDkxNCBMOTcxLDkxMyBMOTcyLDkxMiBMOTcyLDkxMCBMOTg3LDg5NSBMMTEyNCw4OTUgTDExMjUsODk0IEwxMTI2LDg5NCBMMTEyNiw4OTMgTDExMjgsODkxIEwxMTI5LDg5MSBMMTEyOSw4OTAgTDExMzAsODg5IEwxMTMzLDg4OSBMMTEzNSw4ODcgTDExMzUsODg1IEwxMTM3LDg4MyBMMTE0MCw4ODMgTDExNDAsODgyIEwxMTQyLDg4MCBMMTE0Myw4ODAgTDExNDMsODc2IEwxMTQ0LDg3NSBMMTE0NSw4NzUgTDExNDUsODc0IEwxMTQ3LDg3MiBMMTE0OCw4NzIgTDExNDksODcxIEwxMTQ5LDg3MCBMMTE1MCw4NjkgTDExNTEsODY5IEwxMTU0LDg2NiBMMTE1NCw4NjUgTDExNTUsODY0IEwxMTU2LDg2NCBMMTE1Nyw4NjMgTDExNTcsODYwIEwxMTYwLDg1NyBMMTE2MCw4NTYgTDExNjEsODU1IEwxMTYyLDg1NSBMMTE2OCw4NDkgTDExNjgsODQ4IEwxMTcwLDg0NiBMMTE3MSw4NDYgTDExNzEsODQ0IEwxMTcyLDg0MyBMMTE3Miw4NDIgTDExOTYsODE4IEwxMTk2LDgxNyBMMTE5Nyw4MTYgTDExOTcsODE0IEwxMTk4LDgxMyBMMTE5OSw4MTMgTDExOTksODEyIEwxMjA3LDgwNCBMMTIwOCw4MDQgTDEyMDgsODAzIEwxMjEzLDc5OCBMMTIxMyw3OTUgTDEyMTUsNzkzIEwxMjE2LDc5MyBMMTIxNiw3OTIgTDEyMTcsNzkxIEwxMjE4LDc5MSBMMTIxOCw3OTAgTDEyMjEsNzg3IEwxMjIyLDc4NyBMMTIyMiw3ODYgTDEyMjMsNzg1IEwxMjI0LDc4NSBMMTIyNCw3ODQgTDEyMjYsNzgyIEwxMjI3LDc4MiBMMTIyNyw3NzkgTDEyMzMsNzczIEwxMjMzLDc3MiBMMTIzNCw3NzEgTDEyMzUsNzcxIEwxMjM2LDc3MCBMMTIzNiw3NjkgTDEyMzcsNzY4IEwxMjM4LDc2OCBMMTIzOSw3NjcgTDEyMzksNzY2IEwxMjQyLDc2MyBMMTI0Myw3NjMgTDEyNDQsNzYyIEwxMjQ0LDc2MSBMMTI0NSw3NjAgTDEyNDYsNzYwIEwxMjQ3LDc1OSBMMTI0Nyw3NTggTDEyNTAsNzU1IEwxMjUwLDc1MiBMMTI1MSw3NTEgTDEyNTIsNzUxIEwxMjU4LDc0NSBMMTI1OCw3NDQgTDEyNjAsNzQyIEwxMjYxLDc0MiBMMTI2Myw3NDAgTDEyNjMsNzM5IEwxMjY1LDczNyBMMTI2Niw3MzcgTDEyNjcsNzM2IEwxMjY3LDczMyBMMTI3MCw3MzAgTDEyNzAsNzI5IEwxMjcxLDcyOCBMMTI3Miw3MjggTDEyNzIsNzE4IEwxMjY4LDcxNCBMMTI2Niw3MTQgTDEyNjUsNzEzIFoiIGZpbGw9InVybCgjZ3JhZGllbnQpIiBzdHJva2U9Im5vbmUiIC8+PHBhdGggZD0iTTExODEsMzUzIEwxMTgwLDM1NCBMMzQ1LDM1NCBMMzQ0LDM1NSBMMzQ0LDM1NyBMMzQzLDM1OCBMMzQzLDE1MDUgTDM0NCwxNTA2IEwzNDQsMTUwNyBMMzQ1LDE1MDggTDUyNywxNTA4IEw1MjgsMTUwNyBMNTI5LDE1MDcgTDUyOSwxNTAzIEw1MzAsMTUwMiBMNTMwLDU0OCBMNTMyLDU0NiBMMTI0NSw1NDYgTDEyNDgsNTQ5IEwxMjY0LDU0OSBMMTI2Niw1NTEgTDEyNjcsNTUxIEwxMjY4LDU1MiBMMTI3OSw1NTIgTDEyODAsNTUzIEwxMjgwLDU1NCBMMTI4MSw1NTQgTDEyODIsNTU1IEwxMjkwLDU1NSBMMTI5Miw1NTcgTDEyOTgsNTU3IEwxMzAxLDU2MCBMMTMwOSw1NjAgTDEzMTIsNTYzIEwxMzEzLDU2MyBMMTMxNCw1NjQgTDEzMTQsNTY1IEwxMzE3LDU2NSBMMTMxOCw1NjYgTDEzMjEsNTY2IEwxMzI0LDU2OSBMMTMyNyw1NjkgTDEzMjgsNTcwIEwxMzI4LDU3MSBMMTMzNCw1NzEgTDEzNDAsNTc3IEwxMzQzLDU3NyBMMTM0Niw1ODAgTDEzNDksNTgwIEwxMzU0LDU4NSBMMTM1NSw1ODUgTDEzNTYsNTg2IEwxMzU4LDU4NiBMMTM2MCw1ODggTDEzNjMsNTg4IEwxMzY0LDU4OSBMMTM2NCw1OTIgTDEzNjYsNTk0IEwxMzY4LDU5NCBMMTM3MSw1OTcgTDEzNzQsNTk3IEwxMzc5LDYwMiBMMTM4MCw2MDIgTDEzODEsNjAzIEwxMzgxLDYwNCBMMTM4NSw2MDggTDEzODYsNjA4IEwxMzg3LDYwOSBMMTM4Nyw2MTAgTDEzOTMsNjE2IEwxMzk0LDYxNiBMMTM5NSw2MTcgTDEzOTUsNjE4IEwxNDAzLDYyNiBMMTQwMyw2MjggTDE0MDYsNjMxIEwxNDA2LDYzMiBMMTQwNyw2MzMgTDE0MDgsNjMzIEwxNDA5LDYzNCBMMTQwOSw2MzcgTDE0MTEsNjM5IEwxNDEzLDYzOSBMMTQxNCw2NDAgTDE0MTQsNjQyIEwxNDE1LDY0MyBMMTQxNSw2NDQgTDE0MTYsNjQ0IEwxNDE3LDY0NSBMMTQxNyw2NDcgTDE0MTgsNjQ4IEwxNDE4LDY0OSBMMTQyMCw2NTEgTDE0MjAsNjU0IEwxNDIzLDY1NyBMMTQyMyw2NjAgTDE0MjQsNjYxIEwxNDI1LDY2MSBMMTQyNiw2NjIgTDE0MjYsNjYzIEwxNDI4LDY2NSBMMTQyOCw2NjcgTDE0MjksNjY4IEwxNDI5LDY2OSBMMTQzMCw2NjkgTDE0MzIsNjcxIEwxNDMyLDY3NCBMMTQzNCw2NzYgTDE0MzQsNjc5IEwxNDM1LDY4MCBMMTQzNSw2ODEgTDE0MzYsNjgxIEwxNDM3LDY4MiBMMTQzNyw2ODggTDE0NDIsNjkzIEwxNDQyLDY5OSBMMTQ0Myw3MDAgTDE0NDMsNzAzIEwxNDQ0LDcwMyBMMTQ0Niw3MDUgTDE0NDYsNzE0IEwxNDQ4LDcxNiBMMTQ0OCw3MjcgTDE0NTEsNzMwIEwxNDUxLDc0MiBMMTQ1Miw3NDIgTDE0NTMsNzQzIEwxNDUzLDc0NCBMMTQ1MSw3NDYgTDE0NTEsNzUzIEwxNDUyLDc1NCBMMTQ1Myw3NTQgTDE0NTQsNzU1IEwxNDU0LDc4MyBMMTQ1Myw3ODQgTDE0NTIsNzg0IEwxNDUxLDc4NSBMMTQ1MSw4MDggTDE0NDgsODExIEwxNDQ4LDgyMiBMMTQ0Niw4MjQgTDE0NDYsODM2IEwxNDQ1LDgzNyBMMTQ0NCw4MzcgTDE0NDMsODM4IEwxNDQzLDg0MCBMMTQ0Miw4NDEgTDE0NDIsODQ1IEwxNDQwLDg0NyBMMTQ0MCw4NTAgTDE0MzcsODUzIEwxNDM3LDg1OSBMMTQzNiw4NjAgTDE0MzUsODYwIEwxNDM0LDg2MSBMMTQzNCw4NjQgTDE0MzIsODY2IEwxNDMyLDg3MiBMMTQyNiw4NzggTDE0MjYsODgxIEwxNDIzLDg4NCBMMTQyMyw4ODcgTDE0MjIsODg4IEwxNDIxLDg4OCBMMTQyMCw4ODkgTDE0MjAsODkyIEwxNDE4LDg5NCBMMTQxOCw4OTUgTDE0MTcsODk2IEwxNDE3LDg5OCBMMTQwOSw5MDYgTDE0MDksOTA5IEwxMzk4LDkyMCBMMTM5OCw5MjIgTDEzOTcsOTIzIEwxMzk3LDkyNCBMMTM5NCw5MjcgTDEzOTMsOTI3IEwxMzkyLDkyOCBMMTM5Miw5MjkgTDEzOTEsOTMwIEwxMzkwLDkzMCBMMTM5MCw5MzEgTDEzODUsOTM2IEwxMzg0LDkzNiBMMTM4NCw5MzcgTDEzODIsOTM5IEwxMzgxLDkzOSBMMTM4MSw5NDAgTDEzNzcsOTQ0IEwxMzc2LDk0NCBMMTM3NSw5NDUgTDEzNzUsOTQ2IEwxMzcxLDk1MCBMMTM3MCw5NTAgTDEzNzAsOTUxIEwxMzY4LDk1MyBMMTM2Nyw5NTMgTDEzNjcsOTU0IEwxMzY1LDk1NiBMMTM2NCw5NTYgTDEzNjQsOTU3IEwxMzYzLDk1OCBMMTM2MCw5NTggTDEzNTksOTU5IEwxMzU5LDk2MCBMMTM1OCw5NjEgTDEzNTcsOTYxIEwxMzQ5LDk2OSBMMTM0OCw5NjkgTDEzNDcsOTcwIEwxMzQ1LDk3MCBMMTMzNyw5NzggTDEzMzQsOTc4IEwxMzMyLDk4MCBMMTMzMCw5ODAgTDEzMjksOTgxIEwxMzI4LDk4MSBMMTMyOCw5ODIgTDEzMjYsOTg0IEwxMzIyLDk4NCBMMTMyMiw5ODUgTDEzMjEsOTg2IEwxMzE4LDk4NiBMMTMxMiw5OTIgTDEzMDksOTkyIEwxMzA3LDk5NCBMMTMwNiw5OTQgTDEzMDUsOTk1IEwxMzAzLDk5NSBMMTMwMSw5OTcgTDEyOTgsOTk3IEwxMjk1LDEwMDAgTDEyOTAsMTAwMCBMMTI4NywxMDAzIEwxMjg0LDEwMDMgTDEyODMsMTAwNCBMMTI4MywxMDA1IEwxMjgyLDEwMDYgTDEyNzgsMTAwNiBMMTI3NSwxMDA5IEwxMjcwLDEwMDkgTDEyNjgsMTAxMSBMMTI2NCwxMDExIEwxMjYzLDEwMTIgTDEyNjEsMTAxMiBMMTI2MCwxMDEzIEwxMjYwLDEwMTQgTDEyNTksMTAxNSBMMTI1NiwxMDE1IEwxMjUyLDEwMTkgTDEyNTUsMTAyMiBMMTI1NSwxMDIzIEwxMjYwLDEwMjggTDEyNjAsMTAyOSBMMTI2MSwxMDI5IEwxMjY2LDEwMzQgTDEyNjYsMTAzNSBMMTI2NywxMDM1IEwxMjY5LDEwMzcgTDEyNjksMTAzOCBMMTI3MCwxMDM4IEwxMjcxLDEwMzkgTDEyNzEsMTA0MCBMMTI3MiwxMDQxIEwxMjczLDEwNDEgTDEyNzQsMTA0MiBMMTI3NCwxMDQzIEwxMjc1LDEwNDQgTDEyNzYsMTA0NCBMMTI3NywxMDQ1IEwxMjc3LDEwNDYgTDEyNzgsMTA0NiBMMTI4MCwxMDQ4IEwxMjgwLDEwNDkgTDEyODEsMTA1MCBMMTI4MiwxMDUwIEwxMjgzLDEwNTEgTDEyODMsMTA1NCBMMTI4OCwxMDU5IEwxMjg4LDEwNjAgTDEyODksMTA2MCBMMTI5NCwxMDY1IEwxMjk0LDEwNjYgTDEyOTUsMTA2NiBMMTMwMCwxMDcxIEwxMzAwLDEwNzIgTDEzMDEsMTA3MiBMMTMwMiwxMDczIEwxMzAyLDEwNzQgTDEzMDMsMTA3NCBMMTMwNSwxMDc2IEwxMzA1LDEwNzcgTDEzMDYsMTA3NyBMMTMwOCwxMDc5IEwxMzA4LDEwODAgTDEzMDksMTA4MCBMMTMxMSwxMDgyIEwxMzExLDEwODMgTDEzMTIsMTA4MyBMMTMxNCwxMDg1IEwxMzE0LDEwODYgTDEzMTUsMTA4NiBMMTMxNiwxMDg3IEwxMzE2LDEwODggTDEzMTcsMTA4OSBMMTMxOCwxMDg5IEwxMzE5LDEwOTAgTDEzMTksMTA5MSBMMTMyMCwxMDkxIEwxMzIyLDEwOTMgTDEzMjIsMTA5NCBMMTMyMywxMDk0IEwxMzI1LDEwOTYgTDEzMjUsMTA5NyBMMTMyNiwxMDk3IEwxMzI4LDEwOTkgTDEzMjgsMTEwMCBMMTMyOSwxMTAwIEwxMzMxLDExMDIgTDEzMzEsMTEwMyBMMTMzMiwxMTAzIEwxMzMzLDExMDQgTDEzMzMsMTEwNSBMMTMzNCwxMTA1IEwxMzM2LDExMDcgTDEzMzYsMTEwOCBMMTMzNywxMTA4IEwxMzM5LDExMTAgTDEzMzksMTExMSBMMTM0MCwxMTExIEwxMzQyLDExMTMgTDEzNDIsMTExNCBMMTM0MywxMTE0IEwxMzQ1LDExMTYgTDEzNDUsMTExNyBMMTM0NiwxMTE3IEwxMzQ3LDExMTggTDEzNDcsMTExOSBMMTM0OCwxMTE5IEwxMzUzLDExMjQgTDEzNTMsMTEyNSBMMTM1NCwxMTI1IEwxMzU2LDExMjcgTDEzNTYsMTEyOCBMMTM1NywxMTI4IEwxMzU5LDExMzAgTDEzNTksMTEzMSBMMTM2MCwxMTMxIEwxMzYxLDExMzIgTDEzNjEsMTEzMyBMMTM2MiwxMTMzIEwxMzY0LDExMzUgTDEzNjQsMTEzNiBMMTM2NSwxMTM2IEwxMzY3LDExMzggTDEzNjcsMTEzOSBMMTM2OCwxMTM5IEwxMzc3LDExNDggTDEzODYsMTE0OCBMMTM4OSwxMTQ1IEwxMzk1LDExNDUgTDEzOTgsMTE0MiBMMTQwMSwxMTQyIEwxNDAzLDExNDAgTDE0MDYsMTE0MCBMMTQwOCwxMTM4IEwxNDA4LDExMzcgTDE0MDksMTEzNiBMMTQxMCwxMTM2IEwxNDEyLDExMzQgTDE0MTcsMTEzNCBMMTQyMCwxMTMxIEwxNDIzLDExMzEgTDE0MjYsMTEyOCBMMTQyOSwxMTI4IEwxNDM3LDExMjAgTDE0NDAsMTEyMCBMMTQ0NCwxMTE2IEwxNDQ0LDExMTUgTDE0NDUsMTExNCBMMTQ0OSwxMTE0IEwxNDQ5LDExMTMgTDE0NTAsMTExMiBMMTQ1MiwxMTEyIEwxNDUzLDExMTEgTDE0NTQsMTExMSBMMTQ1NSwxMTEwIEwxNDU1LDExMDggTDE0NTcsMTEwNiBMMTQ1OSwxMTA2IEwxNDYwLDExMDUgTDE0NjEsMTEwNSBMMTQ2MSwxMTA0IEwxNDYyLDExMDMgTDE0NjUsMTEwMyBMMTQ3NCwxMDk0IEwxNDc1LDEwOTQgTDE0NzUsMTA5MyBMMTQ3NiwxMDkyIEwxNDc4LDEwOTIgTDE0NzksMTA5MSBMMTQ4MCwxMDkxIEwxNDk2LDEwNzUgTDE0OTksMTA3NSBMMTUwMCwxMDc0IEwxNTAwLDEwNzMgTDE1MDEsMTA3MiBMMTUwMiwxMDcyIEwxNTAzLDEwNzEgTDE1MDMsMTA3MCBMMTUwNCwxMDY5IEwxNTA1LDEwNjkgTDE1MDgsMTA2NiBMMTUwOCwxMDY1IEwxNTEwLDEwNjMgTDE1MTEsMTA2MyBMMTUxNywxMDU3IEwxNTE3LDEwNTYgTDE1MTgsMTA1NSBMMTUxOSwxMDU1IEwxNTI2LDEwNDggTDE1MjYsMTA0NyBMMTUyNywxMDQ2IEwxNTI4LDEwNDYgTDE1MjgsMTA0NSBMMTUyOSwxMDQ0IEwxNTI5LDEwNDIgTDE1NDgsMTAyMyBMMTU0OCwxMDIwIEwxNTU0LDEwMTQgTDE1NTQsMTAxMSBMMTU1NiwxMDA5IEwxNTU3LDEwMDkgTDE1NTcsMTAwNiBMMTU1OSwxMDA0IEwxNTU5LDEwMDMgTDE1NjEsMTAwMSBMMTU2MiwxMDAxIEwxNTYyLDEwMDAgTDE1NjMsOTk5IEwxNTY0LDk5OSBMMTU2NSw5OTggTDE1NjUsOTk1IEwxNTcxLDk4OSBMMTU3MSw5ODYgTDE1NzYsOTgxIEwxNTc2LDk4MCBMMTU3Nyw5NzkgTDE1NzgsOTc5IEwxNTc5LDk3OCBMMTU3OSw5NzIgTDE1ODIsOTY5IEwxNTgyLDk2NCBMMTU4NSw5NjEgTDE1ODUsOTYwIEwxNTg2LDk1OSBMMTU4Nyw5NTkgTDE1ODgsOTU4IEwxNTg4LDk1NSBMMTU5MCw5NTMgTDE1OTAsOTUwIEwxNTkzLDk0NyBMMTU5Myw5NDQgTDE1OTYsOTQxIEwxNTk2LDkzNiBMMTU5OCw5MzQgTDE1OTgsOTMzIEwxNjAwLDkzMSBMMTYwMSw5MzEgTDE2MDIsOTMwIEwxNjAyLDkyNyBMMTYwNCw5MjUgTDE2MDQsOTIyIEwxNjA1LDkyMSBMMTYwNSw5MTggTDE2MDYsOTE3IEwxNjA3LDkxNyBMMTYwNyw5MTMgTDE2MTAsOTEwIEwxNjEwLDkwMiBMMTYxMyw4OTkgTDE2MTMsODk4IEwxNjE0LDg5NyBMMTYxNSw4OTcgTDE2MTYsODk2IEwxNjE2LDg5MCBMMTYxOSw4ODcgTDE2MTksODc5IEwxNjIxLDg3NyBMMTYyMSw4NjggTDE2MjMsODY2IEwxNjI0LDg2NiBMMTYyNCw4NjAgTDE2MjcsODU3IEwxNjI3LDg1NCBMMTYzMCw4NTEgTDE2MzAsODM5IEwxNjMxLDgzOCBMMTYzMiw4MzggTDE2MzIsODM3IEwxNjMzLDgzNiBMMTYzMyw4MTQgTDE2MzUsODEyIEwxNjM1LDc5MiBMMTYzNyw3OTAgTDE2MzgsNzkwIEwxNjM4LDc4OCBMMTYzNSw3ODUgTDE2MzUsNzEzIEwxNjM3LDcxMSBMMTYzOCw3MTEgTDE2MzgsNzA5IEwxNjM1LDcwNiBMMTYzNSw2ODkgTDE2MzMsNjg3IEwxNjMzLDY3MyBMMTYzMCw2NzAgTDE2MzAsNjU5IEwxNjI0LDY1MyBMMTYyNCw2NDcgTDE2MjEsNjQ0IEwxNjIxLDYzMyBMMTYxOSw2MzEgTDE2MTksNjI2IEwxNjE4LDYyNSBMMTYxOCw2MjQgTDE2MTYsNjIyIEwxNjE2LDYxNyBMMTYxMyw2MTQgTDE2MTMsNjExIEwxNjEwLDYwOCBMMTYxMCw2MDIgTDE2MDksNjAxIEwxNjA4LDYwMSBMMTYwNyw2MDAgTDE2MDcsNTkzIEwxNjA2LDU5MyBMMTYwNSw1OTIgTDE2MDUsNTkxIEwxNjA0LDU5MCBMMTYwNCw1ODggTDE2MDIsNTg2IEwxNjAyLDU4MyBMMTU5OSw1ODAgTDE1OTksNTc4IEwxNTk4LDU3NyBMMTU5OCw1NzYgTDE1OTcsNTc2IEwxNTk2LDU3NSBMMTU5Niw1NzQgTDE1OTMsNTcxIEwxNTkzLDU2OCBMMTU5Miw1NjcgTDE1OTEsNTY3IEwxNTkwLDU2NiBMMTU5MCw1NjAgTDE1ODgsNTU4IEwxNTg4LDU1NSBMMTU4Miw1NDkgTDE1ODIsNTQ2IEwxNTc2LDU0MCBMMTU3Niw1MzcgTDE1NzMsNTM0IEwxNTcyLDUzNCBMMTU3MSw1MzMgTDE1NzEsNTMyIEwxNTcwLDUzMSBMMTU2OSw1MzEgTDE1NjgsNTMwIEwxNTY4LDUyNyBMMTU2NSw1MjQgTDE1NjUsNTIxIEwxNTYyLDUxOCBMMTU2Miw1MTcgTDE1NjEsNTE3IEwxNTU5LDUxNSBMMTU1OSw1MTQgTDE1NTgsNTE0IEwxNTU3LDUxMyBMMTU1Nyw1MTIgTDE1NTYsNTExIEwxNTU1LDUxMSBMMTU1Myw1MDkgTDE1NTMsNTA4IEwxNTUyLDUwOCBMMTU1MSw1MDcgTDE1NTEsNTA0IEwxNTM0LDQ4NyBMMTUzNCw0ODYgTDE1MzMsNDg2IEwxNTI1LDQ3OCBMMTUyNSw0NzcgTDE1MjQsNDc3IEwxNTIwLDQ3MyBMMTUyMCw0NzIgTDE1MTgsNDcyIEwxNTE3LDQ3MSBMMTUxNyw0NzAgTDE1MTEsNDY0IEwxNTExLDQ2MyBMMTUxMCw0NjMgTDE1MDUsNDU4IEwxNTA0LDQ1OCBMMTUwMyw0NTcgTDE1MDMsNDU2IEwxNDk2LDQ0OSBMMTQ5Myw0NDkgTDE0OTIsNDQ4IEwxNDkyLDQ0NyBMMTQ5MSw0NDYgTDE0OTAsNDQ2IEwxNDg5LDQ0NSBMMTQ4OSw0NDQgTDE0ODgsNDQ0IEwxNDgyLDQzOCBMMTQ3OCw0MzggTDE0NzcsNDM3IEwxNDc2LDQzNyBMMTQ3NCw0MzUgTDE0NzMsNDM1IEwxNDcyLDQzNCBMMTQ3Miw0MzMgTDE0NjksNDMwIEwxNDY4LDQzMCBMMTQ2Nyw0MjkgTDE0NjcsNDI4IEwxNDY2LDQyNyBMMTQ2NSw0MjcgTDE0NjQsNDI2IEwxNDYyLDQyNiBMMTQ1Nyw0MjEgTDE0NTYsNDIxIEwxNDU1LDQyMCBMMTQ1NSw0MTkgTDE0NTQsNDE4IEwxNDUxLDQxOCBMMTQ0Niw0MTMgTDE0NDQsNDEzIEwxNDQzLDQxMiBMMTQ0Miw0MTIgTDE0MzksNDA5IEwxNDM0LDQwOSBMMTQzMiw0MDcgTDE0MzEsNDA3IEwxNDMwLDQwNiBMMTQzMCw0MDUgTDE0MjksNDA0IEwxNDI1LDQwNCBMMTQyNCw0MDMgTDE0MjQsNDAyIEwxNDIzLDQwMSBMMTQyMCw0MDEgTDE0MTgsMzk5IEwxNDE2LDM5OSBMMTQxNSwzOTggTDE0MTQsMzk4IEwxNDExLDM5NSBMMTQwNSwzOTUgTDE0MDQsMzk0IEwxNDA0LDM5MyBMMTQwMCwzOTMgTDEzOTksMzkyIEwxMzk5LDM5MSBMMTM5OCwzOTAgTDEzOTcsMzkwIEwxMzk2LDM4OSBMMTM5NiwzODggTDEzOTUsMzg3IEwxMzg5LDM4NyBMMTM4NiwzODQgTDEzODEsMzg0IEwxMzc4LDM4MSBMMTM3NSwzODEgTDEzNzMsMzc5IEwxMzcyLDM3OSBMMTM3MSwzNzggTDEzNjYsMzc4IEwxMzY0LDM3NiBMMTM2MSwzNzYgTDEzNTgsMzczIEwxMzUyLDM3MyBMMTM1MSwzNzIgTDEzNTEsMzcxIEwxMzUwLDM3MSBMMTM0OSwzNzAgTDEzMzgsMzcwIEwxMzM3LDM2OSBMMTMzNywzNjggTDEzMzYsMzY4IEwxMzM1LDM2NyBMMTMyNywzNjcgTDEzMjUsMzY1IEwxMzI0LDM2NSBMMTMyMywzNjQgTDEzMTMsMzY0IEwxMzExLDM2MiBMMTMwMiwzNjIgTDEyOTksMzU5IEwxMjg3LDM1OSBMMTI4NiwzNTggTDEyODYsMzU3IEwxMjg1LDM1NiBMMTI2MiwzNTYgTDEyNjEsMzU1IEwxMjYxLDM1NCBMMTI0NiwzNTQgTDEyNDUsMzUzIEwxMjM3LDM1MyBMMTIzNiwzNTQgTDEyMzUsMzU0IEwxMjM0LDM1MyBMMTE5MiwzNTMgTDExOTEsMzU0IEwxMTgyLDM1NCBaIiBmaWxsPSJ1cmwoI2dyYWRpZW50KSIgc3Ryb2tlPSJub25lIiAvPjwvc3ZnPg==';
 
     var typeOrder = {
         outfit: 1, backpack: 2, pickaxe: 3, glider: 4, contrail: 5, emote: 6, emoji: 7, spray: 8,
@@ -3762,11 +3764,6 @@
         #fngg-toast.show{transform:translateY(0);opacity:1}
         #fngg-toast.ok{border-left:3px solid #22c55e}
         #fngg-toast.err{border-left:3px solid #ef4444}
-        #fngg-foot{display:flex;align-items:center;justify-content:space-between;margin-top:5px;padding-top:4px;border-top:1px solid rgba(255,255,255,.05);font-size:9px;line-height:1.1;color:#555;letter-spacing:.2px}
-        #fngg-foot b{color:#f0db4f;font-weight:600;cursor:pointer}
-        #fngg-foot b:hover{text-decoration:underline}
-        #fngg-foot a{color:#777;cursor:pointer;text-decoration:none;transition:color .2s}
-        #fngg-foot a:hover{color:#fff}
         #fngg-onb{position:fixed;top:78px;right:380px;max-width:250px;background:linear-gradient(135deg,#f0db4f,#e6c93a);color:#111;padding:12px 14px;border-radius:12px;font-family:fn,sans-serif;font-size:12px;font-weight:600;line-height:1.45;z-index:999999;box-shadow:0 4px 16px rgba(240,219,79,.4);animation:onbpulse 2.4s ease-in-out infinite}
         #fngg-onb::after{content:'';position:absolute;right:-6px;top:24px;border:6px solid transparent;border-right:0;border-left-color:#e6c93a}
         #fngg-onb .skip{display:block;margin-top:8px;font-size:10px;font-weight:700;color:rgba(0,0,0,.55);cursor:pointer;text-transform:uppercase;letter-spacing:.3px}
@@ -3807,13 +3804,6 @@
         .sgrow .sdesc{font-size:11px;color:#999;margin-top:3px;line-height:1.4;font-weight:400}
         .filterhint{font-size:10px;color:#888;text-align:center;margin-top:6px;cursor:pointer;text-transform:uppercase;letter-spacing:.4px}
         .filterhint:hover{color:#f0db4f}
-        #fngg-watermark{position:fixed;right:14px;bottom:10px;z-index:999990;font-family:fn,sans-serif;text-align:right;opacity:.3;transition:opacity .25s;pointer-events:none;user-select:none;line-height:1.45}
-        #fngg-watermark:hover{opacity:.85}
-        #fngg-watermark a{pointer-events:auto;color:inherit;text-decoration:none}
-        #fngg-watermark a:hover{text-decoration:underline}
-        #fngg-watermark .wm-credit{font-size:12px;color:#fff;font-weight:600}
-        #fngg-watermark .wm-links{font-size:11px;color:#bbb}
-        #fngg-watermark .wm-disc{font-size:9px;color:#888}
         [dir=rtl]{text-align:right}
         [dir=rtl] .fngg-hdr,[dir=rtl] .fngg-brand,[dir=rtl] .ucard,[dir=rtl] .login-card{flex-direction:row-reverse}
         @keyframes onbpulse{0%,100%{transform:translateX(0)}50%{transform:translateX(-5px)}}
@@ -3852,7 +3842,7 @@
     }
 
     function showUpdateHint() {
-        var foot = $('fngg-foot');
+        var foot = $('fngg-updates');
         if (!foot || $('fngg-upd')) {return;}
         var a = document.createElement('a');
         a.id = 'fngg-upd';
@@ -4291,28 +4281,9 @@
             var seasons = (at2.past_seasons || []).slice().sort(function(a, b) { return (b.seasonNumber || 0) - (a.seasonNumber || 0); });
             var lifetimeWins = at2.lifetime_wins || 0;
 
-            var wlArr = unsafeWindow.WishlistItems || null;
             var lkArr = unsafeWindow.LockerItems || null;
             var fidMeta = {};
             if (fnggMapMem) { for (var bidK in cdb2) { var fidK = fnggMapMem[bidK]; if (fidK !== undefined && fidK !== null) {fidMeta[String(fidK)] = cdb2[bidK];} } }
-            var wlSec = '';
-            if (wlArr && wlArr.length) {
-                var ownedSet = {};
-                if (lkArr) { for (var li2 = 0; li2 < lkArr.length; li2++) {ownedSet[String(lkArr[li2])] = 1;} }
-                var wlOwnedFids = [];
-                for (var wi2 = 0; wi2 < wlArr.length; wi2++) { if (ownedSet[String(wlArr[wi2])]) {wlOwnedFids.push(wlArr[wi2]);} }
-                var wlBody = '<p>' + t('statsWishlistOwned').replace('{x}', wlOwnedFids.length).replace('{y}', wlArr.length) + '</p>';
-                if (wlOwnedFids.length) {
-                    var wlRows = wlOwnedFids.map(function(fid) {
-                        var m = fidMeta[String(fid)];
-                        var nm = esc(m && m.name ? m.name : ('#' + fid));
-                        return '<a href="https://fortnite.gg/cosmetics?id=' + fid + '" class="fngg-pitem" data-fid="' + fid + '" style="color:#ddd;text-decoration:underline">' + nm + '</a>';
-                    });
-                    wlBody += '<p style="margin-top:4px">' + wlRows.join('<br>') + '</p>';
-                    wlBody += '<button class="fngg-hbtn" id="fngg-wlclear" style="width:auto;height:auto;padding:5px 10px;margin-top:7px;color:#ef4444;font-weight:600;font-size:11px">' + esc(t('wlClear').replace('{n}', wlOwnedFids.length)) + '</button>';
-                }
-                wlSec = '<div class="ssec"><h4>' + t('statsWishlistH') + '</h4>' + wlBody + '</div>';
-            }
             var colSec = '';
             if (lkArr && lkArr.length) {
                 var byR = {}, byC = {}, mapped = 0;
@@ -4343,7 +4314,6 @@
                 '<div class="scard"><div class="v">' + (at2.accountLevel || '?') + '</div><div class="l">'+t('statsAccountLevel')+'</div></div>' +
                 '<div class="scard"><div class="v">' + vbSpent.toLocaleString() + '</div><div class="l">'+t('statsVbucksSpent')+'*</div></div></div>';
 
-            H += wlSec;
             H += colSec;
 
             H += '<div class="ssec"><h4>'+t('statsAccount')+'</h4><p>' +
@@ -4428,8 +4398,6 @@
                     return false;
                 };
             });
-            var wlc = $('fngg-wlclear');
-            if (wlc) {wlc.onclick = clearOwnedWishlist;}
             var smore = $('seasmore');
             if (smore) {smore.onclick = function() {
                 $('seasrest').style.display = '';
@@ -4445,26 +4413,6 @@
         } finally {
             statsLoading = false;
         }
-    }
-    async function clearOwnedWishlist() {
-        var wl = unsafeWindow.WishlistItems;
-        var lk = unsafeWindow.LockerItems;
-        if (!wl || !lk) {return;}
-        var lkset = {};
-        for (var i = 0; i < lk.length; i++) {lkset[String(lk[i])] = 1;}
-        var owned = [];
-        for (var j = 0; j < wl.length; j++) { if (lkset[String(wl[j])]) {owned.push(wl[j]);} }
-        if (!owned.length) {return;}
-        if (!confirm(t('wlClearConfirm').replace('{n}', owned.length))) {return;}
-        var fetchFn = unsafeWindow.fetch ? unsafeWindow.fetch.bind(unsafeWindow) : fetch;
-        for (var k = 0; k < owned.length; k++) {
-            try { await fetchFn('/wishlist', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'delete=' + encodeURIComponent(owned[k]), credentials: 'include' }); } catch (e) {}
-            var ix = wl.indexOf(owned[k]);
-            if (ix !== -1) {wl.splice(ix, 1);}
-        }
-        toast(t('wlCleared').replace('{n}', owned.length), 'ok');
-        statsLoaded = false;
-        loadAccountStats();
     }
     // =======================================================================
     //  WISHLIST TOOLS
@@ -4595,11 +4543,12 @@
         }
 
         if (session) {
-            var avatar = session.skinIcon || LOGO;
+            var avatar = session.skinIcon || '';
+            var avatarMarkup = avatar ? '<img src="' + avatar + '">' : '<div class="ucard-placeholder">🎮</div>';
             var minsLeft = session.ts ? Math.max(0, Math.round((SESSION_TIMEOUT - (Date.now() - session.ts)) / 60000)) : null;
             var tokenTxt = minsLeft !== null ? ' · ' + (minsLeft >= 60 ? Math.floor(minsLeft / 60) + 'h ' + (minsLeft % 60) + 'm' : minsLeft + 'm') + ' ' + t('tokenLeft') : '';
 
-            uel.innerHTML = '<div class="ucard"><img src="'+avatar+'"><div class="info"><div class="name" id="uname" style="cursor:pointer" title="\ud83d\udd0d">'+esc(session.displayName)+'</div><div class="status">'+t('connected')+tokenTxt+'</div></div><button class="lout" id="lout">'+t('logout')+'</button></div>';
+            uel.innerHTML = '<div class="ucard">' + avatarMarkup + '<div class="info"><div class="name" id="uname" style="cursor:pointer" title="\ud83d\udd0d">'+esc(session.displayName)+'</div><div class="status">'+t('connected')+tokenTxt+'</div></div><button class="lout" id="lout">'+t('logout')+'</button></div>';
             ael.innerHTML = (bgNewCount > 0 ? '<div id="fngg-bgnotice" class="bgnotice">✨ +' + bgNewCount + ' ' + esc(t('newSinceImport')) + '</div>' : '') + '<button class="btn btn-g" id="ibtn"'+(working?' disabled':'')+'>'+btnText+'</button>' + (importFilterActive() ? '<div id="fngg-filterhint" class="filterhint">⚙ ' + esc(t('importFilterActive')) + '</div>' : '');
 
             $('lout').onclick = logout;
@@ -4624,7 +4573,7 @@
         var p = document.createElement('div');
         p.id = 'fngg-panel';
         var hdrBtns = (IS_LOCKER && !IS_MOBILE ? '<button class="fngg-hbtn" id="dbtn" title="'+t('debugTitle')+'">🐛</button>' : '') + (!IS_MOBILE ? '<button class="fngg-hbtn" id="setbtn" title="'+t('settings')+'">⚙</button>' : '') + '<button class="fngg-hbtn" id="ibtn2" title="'+t('infoTitle')+'">?</button>';
-        p.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><img src="'+LOGO+'"><span>'+t('panelTitle')+'</span></div><div class="fngg-btns">'+hdrBtns+'</div></div><div class="body"><div id="usec"></div><div id="asec"></div><div id="fngg-foot"><span>'+t('freeTool')+'</span><a id="sharebtn" title="'+t('copyLink')+'">'+t('share')+'</a></div></div>';
+        p.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><span>'+t('panelTitle')+'</span></div><div class="fngg-btns">'+hdrBtns+'</div></div><div class="body"><div id="usec"></div><div id="asec"></div><div id="fngg-updates"></div></div>';
         document.body.appendChild(p);
 
         var ip = document.createElement('div');
@@ -4642,24 +4591,17 @@
         ip.onclick = function(e) { if (e.target === ip) {modal('infomodal', false);} };
         $('infoclose').onclick = function() { modal('infomodal', false); };
 
-        var wm = document.createElement('div');
-        wm.id = 'fngg-watermark';
-        wm.innerHTML = '<div class="wm-credit">Made with ❤️ by <a href="https://github.com/ItsReepze" target="_blank">Reepze</a></div>' +
-            '<div class="wm-links"><a href="https://github.com/ItsReepze/fngg-locker-importer" target="_blank">GitHub</a> · <a href="' + GF_URL + '" target="_blank">Greasyfork</a></div>' +
-            '<div class="wm-disc">Not affiliated with Epic Games or fortnite.gg · v' + VERSION + '</div>';
-        document.body.appendChild(wm);
-
         var dp = null;
         if (IS_LOCKER && !IS_MOBILE) {
             dp = document.createElement('div');
             dp.id = 'fngg-debug';
-            dp.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><img src="'+LOGO+'"><span>'+t('debugTitle')+'</span></div><div class="fngg-btns"><button class="fngg-hbtn" id="crbtn" title="'+t('debugCopyReport')+'">📋</button></div></div><div class="body"><div class="isec"><h3>'+t('debugLastImport')+'</h3><p id="debug-stats">'+t('debugNoImport')+'</p></div><div class="isec"><h3>'+t('debugDiagnostics')+'</h3><button class="fngg-hbtn" id="diagbtn" style="width:auto;padding:0 12px;height:28px">'+t('debugRunDiag')+'</button><p id="debug-diag" style="margin-top:8px;font-family:monospace;font-size:11px;line-height:1.7"></p></div><div class="isec" style="flex:1;display:flex;flex-direction:column"><h3>'+t('debugUnrecognized')+'</h3><p style="font-size:11px;color:#888;margin-bottom:8px;line-height:1.4">'+t('debugUnrecDesc')+'</p><div id="debug-unmapped" style="font-size:11px;color:#999;overflow-y:auto;font-family:monospace;line-height:1.8;flex:1;word-break:break-all;padding:8px;background:rgba(0,0,0,.2);border-radius:6px;border:1px solid rgba(255,255,255,.05);white-space:pre-wrap">'+t('debugNoData')+'</div></div></div>';
+            dp.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><span>'+t('debugTitle')+'</span></div><div class="fngg-btns"><button class="fngg-hbtn" id="crbtn" title="'+t('debugCopyReport')+'">📋</button></div></div><div class="body"><div class="isec"><h3>'+t('debugLastImport')+'</h3><p id="debug-stats">'+t('debugNoImport')+'</p></div><div class="isec"><h3>'+t('debugDiagnostics')+'</h3><button class="fngg-hbtn" id="diagbtn" style="width:auto;padding:0 12px;height:28px">'+t('debugRunDiag')+'</button><p id="debug-diag" style="margin-top:8px;font-family:monospace;font-size:11px;line-height:1.7"></p></div><div class="isec" style="flex:1;display:flex;flex-direction:column"><h3>'+t('debugUnrecognized')+'</h3><p style="font-size:11px;color:#888;margin-bottom:8px;line-height:1.4">'+t('debugUnrecDesc')+'</p><div id="debug-unmapped" style="font-size:11px;color:#999;overflow-y:auto;font-family:monospace;line-height:1.8;flex:1;word-break:break-all;padding:8px;background:rgba(0,0,0,.2);border-radius:6px;border:1px solid rgba(255,255,255,.05);white-space:pre-wrap">'+t('debugNoData')+'</div></div></div>';
             document.body.appendChild(dp);
 
             var sm = document.createElement('div');
             sm.id = 'smodal';
             sm.className = 'fngg-m';
-            sm.innerHTML = '<div class="mbox"><div class="sicon">🎉</div><div class="mtitle">'+t('done')+'</div><div class="stxt2"><span id="icnt"></span>'+t('modalReady')+'<span id="icompare" style="display:none;font-size:12px"></span></div><button class="btn btn-g" id="contbtn">'+t('continueBtn')+'</button><div style="margin-top:12px"><div style="font-size:10px;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:.4px">\ud83d\udce4 '+t('shareLocker')+'</div><div style="display:flex;gap:6px;justify-content:center"><button class="fngg-hbtn shr" data-s="x" style="width:auto;padding:0 12px" title="X / Twitter">\ud835\udd4f</button><button class="fngg-hbtn shr" data-s="reddit" style="width:auto;padding:0 12px">Reddit</button><button class="fngg-hbtn shr" data-s="wa" style="width:auto;padding:0 12px">WhatsApp</button><button class="fngg-hbtn shr" data-s="copy" style="width:auto;padding:0 12px" title="' + t('copy') + '">\ud83d\udccb</button></div></div><div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.06)"><a href="'+GF_URL+'/feedback" target="_blank" style="font-size:10px;color:#555;text-decoration:none">'+t('review')+'</a></div></div>';
+            sm.innerHTML = '<div class="mbox"><div class="sicon">🎉</div><div class="mtitle">'+t('done')+'</div><div class="stxt2"><span id="icnt"></span>'+t('modalReady')+'<span id="icompare" style="display:none;font-size:12px"></span></div><button class="btn btn-g" id="contbtn">'+t('continueBtn')+'</button></div>';
             document.body.appendChild(sm);
         }
 
@@ -4667,7 +4609,7 @@
         if (IS_LOCKER && !IS_MOBILE) {
             sp = document.createElement('div');
             sp.id = 'fngg-stats';
-            sp.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><img src="'+LOGO+'"><span>'+t('statsTitle')+'</span></div></div><div class="body"><div class="isec"><p id="fngg-stats-body" style="font-family:monospace;font-size:11px;line-height:1.8">'+t('statsClickLoad')+'</p></div></div>';
+            sp.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><span>'+t('statsTitle')+'</span></div></div><div class="body"><div class="isec"><p id="fngg-stats-body" style="font-family:monospace;font-size:11px;line-height:1.8">'+t('statsClickLoad')+'</p></div></div>';
             document.body.appendChild(sp);
             var stab = document.createElement('div');
             stab.id = 'fngg-stab';
@@ -4681,7 +4623,7 @@
         if (!IS_MOBILE) {
             var pp = document.createElement('div');
             pp.id = 'fngg-presets';
-            pp.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><img src="' + LOGO + '"><span>' + t('presetsTitle') + '</span></div></div><div class="body"><div class="isec"><p class="pdesc">' + t('presetsDesc') + '</p><div class="presave"><input id="fngg-pname" class="fngg-sel" maxlength="24" placeholder="' + t('presetsNamePrompt') + '"><button class="fngg-hbtn" id="fngg-psave">' + t('presetsSaveBtn') + '</button></div><div id="fngg-plist"></div><div class="presave" style="margin-top:10px"><button class="fngg-hbtn" id="fngg-pexport" style="flex:1">' + t('presetsExport') + '</button><button class="fngg-hbtn" id="fngg-pimport" style="flex:1">' + t('presetsImport') + '</button></div></div></div>';
+            pp.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><span>' + t('presetsTitle') + '</span></div></div><div class="body"><div class="isec"><p class="pdesc">' + t('presetsDesc') + '</p><div class="presave"><input id="fngg-pname" class="fngg-sel" maxlength="24" placeholder="' + t('presetsNamePrompt') + '"><button class="fngg-hbtn" id="fngg-psave">' + t('presetsSaveBtn') + '</button></div><div id="fngg-plist"></div><div class="presave" style="margin-top:10px"><button class="fngg-hbtn" id="fngg-pexport" style="flex:1">' + t('presetsExport') + '</button><button class="fngg-hbtn" id="fngg-pimport" style="flex:1">' + t('presetsImport') + '</button></div></div></div>';
             document.body.appendChild(pp);
             var ptab = document.createElement('div');
             ptab.id = 'fngg-ptab';
@@ -4787,7 +4729,7 @@
             var langSel = setm.querySelector('#langsel');
             if (langSel) {langSel.onchange = function() {
                 var v = langSel.value;
-                if (v === 'auto') { var s = getSettings(); delete s.lang; GM_setValue('fngg_settings', JSON.stringify(s)); }
+                if (v === 'auto') {saveSetting('lang', 'auto');}
                 else {saveSetting('lang', v);}
                 location.reload();
             };}
@@ -4844,12 +4786,6 @@
         }
 
         tab.onclick = togglePanel;
-
-        $('sharebtn').onclick = function() {
-            navigator.clipboard.writeText(GF_URL).then(function() {
-                toast(t('linkCopied'), 'ok');
-            }, function() { toast(t('couldntCopy'), 'err'); });
-        };
 
         if (!IS_MOBILE) {checkForUpdate();}
 
@@ -4910,22 +4846,6 @@
                 var url = $('smodal').dataset.url;
                 if (url) {location.href = url;}
             };
-            sm.querySelectorAll('.shr').forEach(function(b) {
-                b.onclick = function() {
-                    var lurl = sm.dataset.lockerurl || ('https://fortnite.gg' + location.pathname);
-                    var t1 = t('shareText1').replace('{N}', sm.dataset.count || '');
-                    var t2 = t('shareText2');
-                    var tags = '#Fortnite #FortniteGG';
-                    var full = t1 + ' ' + lurl + '\n\n' + t2 + ' ' + GF_URL + ' ' + tags;
-                    var enc = encodeURIComponent;
-                    var s = b.dataset.s;
-                    if (s === 'x') {window.open('https://twitter.com/intent/tweet?text=' + enc(t1.replace(/:$/, '!') + '\n\n' + t2 + ' ' + GF_URL + ' ' + tags) + '&url=' + enc(lurl), '_blank');}
-                    else if (s === 'reddit') {window.open('https://www.reddit.com/submit?url=' + enc(lurl) + '&title=' + enc(t1.replace(':', '') + ' ' + tags), '_blank');}
-                    else if (s === 'wa') {window.open('https://wa.me/?text=' + enc(full), '_blank');}
-                    else {navigator.clipboard.writeText(full).then(function() { toast(t('copiedShort'), 'ok'); }, function() { toast(t('couldntCopy'), 'err'); });}
-                };
-            });
-
             var debugData = GM_getValue('debugData', null);
             if (debugData) {
                 try {
@@ -4977,7 +4897,7 @@
         }, AUTO_LOGOUT_DELAY);
 
         if (IS_RTL) {
-            ['fngg-panel','infomodal','setmodal','smodal','fngg-stats','fngg-debug','fngg-toast','fngg-presets','fngg-stab','fngg-dtab','fngg-ptab','fngg-watermark','fngg-onb'].forEach(function(id){ var e = $(id); if (e) {e.setAttribute('dir','rtl');} });
+            ['fngg-panel','infomodal','setmodal','smodal','fngg-stats','fngg-debug','fngg-toast','fngg-presets','fngg-stab','fngg-dtab','fngg-ptab','fngg-onb'].forEach(function(id){ var e = $(id); if (e) {e.setAttribute('dir','rtl');} });
         }
     }
 

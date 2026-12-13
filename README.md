@@ -12,7 +12,7 @@ Allow the requested Tampermonkey grants and host access; the locker importer nee
 
 ## Locker Importer attribution
 
-The Fortnite.gg locker importer in `EnhancedFNGG.user.js` is based on Fortnite.gg Locker Importer 4.1.1 by ItsReepze. The imported component's original attribution and GreasyFork links are retained in its UI. Its upstream source is available at [ItsReepze/fngg-locker-importer](https://github.com/ItsReepze/fngg-locker-importer).
+The Fortnite.gg locker importer in `EnhancedFNGG.user.js` is based on Fortnite.gg Locker Importer 4.1.1 by ItsReepze. Attribution is retained in the userscript metadata and this README. Its upstream source is available at [ItsReepze/fngg-locker-importer](https://github.com/ItsReepze/fngg-locker-importer).
 
 The importer is distributed under the MIT License:
 
