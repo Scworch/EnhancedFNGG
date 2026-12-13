@@ -1,6 +1,6 @@
 # Enhanced Fortnite.gg
 
-Tampermonkey userscript with locker tracking tools for Fortnite.gg and free-item shop controls for Fortnite.com.
+Tampermonkey userscript with locker tracking and Epic locker import on Fortnite.gg, plus free-item shop controls for Fortnite.com.
 
 ## Install
 
@@ -8,4 +8,32 @@ Tampermonkey userscript with locker tracking tools for Fortnite.gg and free-item
 2. Open [`EnhancedFNGG.user.js`](https://raw.githubusercontent.com/Scworch/EnhancedFNGG/main/EnhancedFNGG.user.js).
 3. Confirm the installation in Tampermonkey.
 
-The script declares GitHub `@updateURL` and `@downloadURL` metadata for automatic updates.
+Allow the requested Tampermonkey grants and host access; the locker importer needs these to authenticate with Epic and load cosmetic metadata. The script declares GitHub `@updateURL` and `@downloadURL` metadata for automatic updates.
+
+## Locker Importer attribution
+
+The Fortnite.gg locker importer in `EnhancedFNGG.user.js` is based on Fortnite.gg Locker Importer 4.1.1 by ItsReepze. The imported component's original attribution and GreasyFork links are retained in its UI. Its upstream source is available at [ItsReepze/fngg-locker-importer](https://github.com/ItsReepze/fngg-locker-importer).
+
+The importer is distributed under the MIT License:
+
+> MIT License
+>
+> Copyright (c) 2026 ItsReepze
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
