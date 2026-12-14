@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.12.0
+// @version      0.13.0
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -62,6 +62,7 @@
     const REQUEST_DELAY_MS = 700;
     const MAX_ATTEMPTS = 3;
     const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
+    const MAX_OFFER_PRICE = 100000;
 
     let settings = readSettings();
     let renderTimer = 0;
@@ -150,6 +151,17 @@
         ) {
             throw new Error('Сохранённые данные расширения имеют неподдерживаемый формат.');
         }
+        let migratedPrice = false;
+        Object.values(data.entries).forEach(entry => {
+            if (Number.isSafeInteger(entry.price) && entry.price > MAX_OFFER_PRICE) {
+                entry.invalidPrice = entry.price;
+                entry.price = 0;
+                entry.priceKnown = false;
+                entry.priceIssue = 'implausible';
+                migratedPrice = true;
+            }
+        });
+        if (migratedPrice) writeData(data);
         return data;
     }
 
@@ -560,10 +572,57 @@
     function extractVbucksPrice(element) {
         const price = element && element.querySelector('.fn-item-price');
         if (!price || !price.querySelector('img[alt="V-Bucks"], img[src*="vbucks"]')) return null;
-        const match = price.textContent.replace(/\s/g, '').match(/[\d,]+/);
+        const walker = document.createTreeWalker(price, NodeFilter.SHOW_TEXT);
+        let currentPriceText = '';
+        let textNode;
+        while ((textNode = walker.nextNode())) {
+            let oldPrice = false;
+            for (let parent = textNode.parentElement; parent && parent !== price; parent = parent.parentElement) {
+                const className = parent.getAttribute('class') || '';
+                const decoration = window.getComputedStyle(parent).textDecorationLine ||
+                    window.getComputedStyle(parent).textDecoration || '';
+                if (
+                    /^(DEL|S|STRIKE)$/.test(parent.tagName) ||
+                    /(?:^|[\s_-])(old|original|previous|strikethrough)(?:$|[\s_-])/i.test(className) ||
+                    decoration.includes('line-through')
+                ) {
+                    oldPrice = true;
+                    break;
+                }
+            }
+            if (!oldPrice) currentPriceText += textNode.textContent;
+        }
+        const match = currentPriceText.match(/\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+/) ||
+            currentPriceText.match(/\d+/);
         if (!match) return null;
-        const amount = Number(match[0].replace(/,/g, ''));
-        return Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
+        const amount = Number(match[0].replace(/[^\d]/g, ''));
+        return isValidOfferPrice(amount) ? amount : null;
+    }
+
+    function isValidOfferPrice(price) {
+        return Number.isSafeInteger(price) && price >= 0 && price <= MAX_OFFER_PRICE;
+    }
+
+    function recoverConcatenatedDiscountPrice(invalidPrice, originalPrice) {
+        if (!isValidOfferPrice(originalPrice) || originalPrice <= 0) return null;
+        const malformedDigits = String(invalidPrice).replace(/[^\d]/g, '');
+        const originalDigits = String(originalPrice);
+        const trailingDigits = malformedDigits.slice(originalDigits.length);
+        const trailingPrice = Number(trailingDigits);
+        if (
+            malformedDigits.startsWith(originalDigits) &&
+            isValidOfferPrice(trailingPrice) &&
+            trailingPrice > originalPrice
+        ) {
+            return originalPrice;
+        }
+        if (!malformedDigits.endsWith(originalDigits)) return null;
+        const currentDigits = malformedDigits.slice(0, -originalDigits.length);
+        if (!/^\d+$/.test(currentDigits)) return null;
+        const currentPrice = Number(currentDigits);
+        return isValidOfferPrice(currentPrice) && currentPrice > 0 && currentPrice < originalPrice
+            ? currentPrice
+            : null;
     }
 
     function lockerItems() {
@@ -710,7 +769,7 @@
             if (
                 entry.kind === 'bundle' &&
                 entry.source !== 'manual' &&
-                Number.isSafeInteger(entry.price) &&
+                isValidOfferPrice(entry.price) &&
                 entry.price > 0
             ) {
                 (entry.components || []).forEach(id => coveredItems.add(String(id)));
@@ -720,7 +779,7 @@
         return Object.values(entries).reduce((total, entry) => {
             if (entry.source === 'manual') return total;
             if (entry.kind !== 'bundle' && coveredItems.has(String(entry.id))) return total;
-            return total + (Number.isSafeInteger(entry.price) && entry.price > 0 ? entry.price : 0);
+            return total + (isValidOfferPrice(entry.price) && entry.price > 0 ? entry.price : 0);
         }, 0);
     }
 
@@ -738,7 +797,9 @@
     }
 
     function hasKnownOfferPrice(entry) {
-        return entry.priceKnown === true || (Number.isSafeInteger(entry.price) && entry.price > 0);
+        return isValidOfferPrice(entry.price) &&
+            (entry.priceKnown === true || entry.price > 0) &&
+            entry.priceIssue !== 'implausible';
     }
 
     function updateLockerStats() {
@@ -823,7 +884,8 @@
         const pending = Object.values(data.entries).filter(entry =>
             !CATEGORY_ORDER.includes(entry.category) ||
             (entry.kind === 'bundle' && (!Array.isArray(entry.components) || !entry.components.length)) ||
-            (entry.source !== 'manual' && !hasKnownOfferPrice(entry))
+            (entry.source !== 'manual' && !hasKnownOfferPrice(entry) &&
+                (entry.priceIssue !== 'implausible' || entry.priceRepairAttempted !== true))
         );
         if (!pending.length) return;
 
@@ -838,8 +900,21 @@
                 entry.category = metadata.category;
                 entry.kind = metadata.category === 'Bundles' ? 'bundle' : 'item';
                 entry.components = metadata.components;
-                if (metadata.price !== null) entry.price = metadata.price;
-                entry.priceKnown = true;
+                if (entry.priceIssue === 'implausible') {
+                    const recoveredPrice = recoverConcatenatedDiscountPrice(entry.invalidPrice, metadata.price);
+                    if (recoveredPrice !== null) {
+                        entry.price = recoveredPrice;
+                        entry.priceKnown = true;
+                        delete entry.priceIssue;
+                        delete entry.invalidPrice;
+                        delete entry.priceRepairAttempted;
+                    } else {
+                        entry.priceRepairAttempted = true;
+                    }
+                } else if (metadata.price !== null && !hasKnownOfferPrice(entry)) {
+                    entry.price = metadata.price;
+                    entry.priceKnown = isValidOfferPrice(metadata.price);
+                }
                 writeData(data);
                 metadataBackfillProgress.current = index + 1;
                 updateLockerStats();
@@ -1484,9 +1559,18 @@
         if (offer.kind === 'bundle' && !offer.components.length) {
             throw new Error('Состав набора недоступен; предмет не добавлен.');
         }
-        if (!Number.isSafeInteger(offer.price) || offer.price < 0) {
+        if (!isValidOfferPrice(offer.price)) {
             throw new Error('Не удалось безопасно определить цену предмета.');
         }
+    }
+
+    function reflectLockerAdd(id) {
+        const numericId = Number(id);
+        if (Array.isArray(unsafeWindow.LockerItems) && !unsafeWindow.LockerItems.map(String).includes(String(id))) {
+            unsafeWindow.LockerItems.push(numericId);
+        }
+        const addButton = document.querySelector(`.item-icon[data-id="${id}"] .item-add-my-btn[data-type="locker"]`);
+        if (addButton) addButton.classList.replace('item-add-my-btn', 'item-del-my-btn');
     }
 
     async function postLockerAdd(id) {
@@ -1507,7 +1591,15 @@
     }
 
     function saveSuccessfulEntry(data, offer) {
-        if (!data.entries[offer.id]) {
+        const existing = data.entries[offer.id];
+        if (existing?.priceIssue === 'implausible' && isValidOfferPrice(offer.price)) {
+            existing.price = offer.price;
+            existing.priceKnown = true;
+            delete existing.priceIssue;
+            delete existing.invalidPrice;
+            delete existing.priceRepairAttempted;
+        }
+        if (!existing) {
             data.entries[offer.id] = {
                 id: offer.id,
                 name: offer.name,
@@ -1537,6 +1629,7 @@
             }
 
             if (response.ok) {
+                reflectLockerAdd(offer.id);
                 saveSuccessfulEntry(data, offer);
                 writeData(data);
                 return;
@@ -1593,7 +1686,22 @@
                 return;
             }
 
-            const candidates = collectShopOffers().filter(offer =>
+            const offers = collectShopOffers();
+            let repairedPrices = false;
+            offers.forEach(offer => {
+                const entry = data.entries[offer.id];
+                if (entry?.priceIssue === 'implausible' && isValidOfferPrice(offer.price)) {
+                    entry.price = offer.price;
+                    entry.priceKnown = true;
+                    delete entry.priceIssue;
+                    delete entry.invalidPrice;
+                    delete entry.priceRepairAttempted;
+                    repairedPrices = true;
+                }
+            });
+            if (repairedPrices) writeData(data);
+
+            const candidates = offers.filter(offer =>
                 (!owned || !owned.has(offer.id)) && !data.entries[offer.id]
             );
             if (!candidates.length) {
@@ -3072,7 +3180,7 @@
     var HTTP_RETRIES = 2;
     var AUTO_LOGOUT_DELAY = 2000;
     var COSMETICS_CACHE_TTL = 86400000;
-    var COSMETICS_SCHEMA_VERSION = '1';
+    var COSMETICS_SCHEMA_VERSION = '2';
     var UPDATE_CHECK_INTERVAL = 86400000;
     var LOCALES_BASE = 'https://raw.githubusercontent.com/ItsReepze/fngg-locker-importer/main/locales/';
     var LOCALES_CACHE_TTL = 604800000;
@@ -3112,7 +3220,7 @@
             updateAvail: '\u2b06 Update', updateTitle: 'A new version is available',
             warnFewMatches: 'Warning: very few items matched. The script may need an update. Check Greasyfork!',
             infoWhatH: '\ud83c\udfaf What does this do?',
-            infoWhat: 'Imports your entire Fortnite locker to fortnite.gg with one click. All cosmetics (skins, pickaxes, emotes, etc.) get sorted automatically by type and rarity.',
+            infoWhat: 'Imports your Fortnite locker to fortnite.gg with one click, keeps items already there, and orders dated items from oldest to newest.',
             infoSafeH: '\ud83d\udd10 Is this safe?',
             infoSafe: '100% safe! Uses Epic\u2019s official Device Code authentication. Your password never touches this script, you login directly on Epic\u2019s website.<br><span style="color:#888">Don\u2019t take our word for it. Paste the script into any AI and ask it to audit the code.</span>',
             infoHowH: '\u26a1 How it works',
@@ -3153,7 +3261,7 @@
             impSkipped: '{n} backend items skipped', impQuests: 'Quests & challenges', impVehicles: 'Vehicles', impSystem: 'System & tokens',
             impUnrecognized: 'Unrecognized', impDuplicates: 'Duplicates', impInvalid: 'Invalid', impNothingUnrec: 'Nothing unrecognized. All skipped items are normal backend data.',
             loginFailed: 'Login failed, please try again',
-            catContrail: 'Contrails', catEmoji: 'Emoticons', catSpray: 'Sprays', catLoadingscreen: 'Loading Screens', catJamtrack: 'Jam Tracks', catInstrument: 'Instruments', catToy: 'Toys', catCompanion: 'Pets', catShoe: 'Kicks', catAura: 'Auras',
+            catContrail: 'Contrails', catEmoji: 'Emoticons', catSpray: 'Sprays', catLoadingscreen: 'Loading Screens', catJamtrack: 'Jam Tracks', catInstrument: 'Instruments', catToy: 'Toys', catCompanion: 'Pets', catShoe: 'Kicks', catAura: 'Auras', catBundle: 'Bundles',
             panelTitle: 'Locker Import', statsTitle: 'Account Stats', debugTitle: 'Debug Console', infoTitle: 'Info',
             debugCopyReport: 'Copy report to clipboard', debugLastImport: '📊 Last Import', debugNoImport: 'No import data yet. Run an import to see statistics.',
             debugDiagnostics: '🔧 Diagnostics', debugRunDiag: 'Run Diagnostics', debugUnrecognized: '❓ Unrecognized Items',
@@ -3619,28 +3727,69 @@
 
     function processItemsFromProfile(itemsObj, fngg, cdb, seen, skipped, unmappedItems, prefixStats) {
         var result = [];
-        for (var key in itemsObj) {
-            var tid = itemsObj[key].templateId || '';
-            if (tid.indexOf(':') === -1) { skipped.noBid++; continue; }
-            var bid = tid.split(':')[1].toLowerCase();
+        function appendItem(bid, acquiredAt, prefix) {
             var fid = fngg[bid];
             if (!fid || isNaN(fid)) {
                 skipped.noMapping++;
                 unmappedItems.push(bid);
-                var pfx = tid.split(':')[0];
-                prefixStats[pfx] = (prefixStats[pfx] || 0) + 1;
-                continue;
+                if (prefix) {prefixStats[prefix] = (prefixStats[prefix] || 0) + 1;}
+                return null;
             }
-            if (seen[fid]) { skipped.duplicate++; continue; }
+            if (seen[fid]) { skipped.duplicate++; return null; }
             seen[fid] = true;
 
             var meta = cdb[bid] || {};
             var type = normalizeType(meta.type);
             if (!type || type === 'unknown') {type = guessType(bid) || 'unknown';}
+            var item = {
+                fid: Number(fid),
+                name: meta.name || bid,
+                type: type,
+                rarity: meta.rarity || 'common',
+                series: meta.series || null,
+                acquiredAt: acquiredAt
+            };
+            result.push(item);
+            return item;
+        }
 
-            result.push({ fid: fid, name: meta.name || bid, type: type, rarity: meta.rarity || 'common', series: meta.series || null });
+        for (var key in itemsObj) {
+            var profileItem = itemsObj[key] || {};
+            var tid = profileItem.templateId || '';
+            if (tid.indexOf(':') === -1) { skipped.noBid++; continue; }
+            var bid = tid.split(':')[1].toLowerCase();
+            var acquiredAtValue = profileItem.attributes && profileItem.attributes.creation_time;
+            var acquiredAt = acquiredAtValue ? Date.parse(acquiredAtValue) : null;
+            if (!Number.isFinite(acquiredAt)) acquiredAt = null;
+            var prefix = tid.split(':')[0];
+            var item = appendItem(bid, acquiredAt, prefix);
+
+            if (item && item.type === 'outfit') {
+                var builtInEmotes = cdb[bid] && cdb[bid].builtInEmoteIds;
+                if (Array.isArray(builtInEmotes)) {
+                    builtInEmotes.forEach(function(emoteId) {
+                        if (typeof emoteId === 'string') appendItem(emoteId.toLowerCase(), acquiredAt, 'builtInEmote');
+                    });
+                }
+            }
         }
         return result;
+    }
+
+    function trackedBundlesForLocker(lockerId) {
+        var storageKey = 'enhanced-fngg:data:v1:' + encodeURIComponent('id:' + lockerId);
+        try {
+            var raw = localStorage.getItem(storageKey);
+            if (!raw) {return [];}
+            var data = JSON.parse(raw);
+            if (!data || data.version !== 1 || !data.entries || typeof data.entries !== 'object') {return [];}
+            return Object.keys(data.entries).map(function(id) { return data.entries[id]; }).filter(function(entry) {
+                return entry && entry.kind === 'bundle' && Array.isArray(entry.components) && entry.components.length > 0;
+            });
+        } catch (error) {
+            console.warn('[Enhanced Fortnite.gg] Could not read tracked bundle metadata.', error);
+            return [];
+        }
     }
 
     GM_addStyle(`
@@ -3884,9 +4033,10 @@
         emote:'catEmote', emoji:'catEmoji', spray:'catSpray', wrap:'catWrap', shoe:'catShoe', companion:'catCompanion',
         banner:'catBanner', music:'catMusic', jamtrack:'catJamtrack', loadingscreen:'catLoadingscreen', toy:'catToy', aura:'catAura',
         guitar:'catInstrument', bass:'catInstrument', drum:'catInstrument', keytar:'catInstrument', microphone:'catInstrument',
-        car:'catCar', decal:'catCar', wheel:'catCar', trail:'catCar', boost:'catCar', legokit:'catLego'
+        car:'catCar', decal:'catCar', wheel:'catCar', trail:'catCar', boost:'catCar', legokit:'catLego', bundle:'catBundle'
     };
     function typeLabel(type) {
+        if (type === 'bundle' && LANG === 'ru') {return 'Наборы';}
         var k = TYPE_CAT[type];
         if (k) {return t(k);}
         return type ? type.charAt(0).toUpperCase() + type.slice(1) : t('catOther');
@@ -3903,6 +4053,11 @@
             '<span style="color:#888">' + t('impQuests') + ': ' + (d.quest || 0) + ' • ' + t('impVehicles') + ': ' + (d.vehicle || 0) + '<br>' +
             t('impSystem') + ': ' + (d.system || 0) + ' • ' + t('impUnrecognized') + ': ' + (d.unrecognized || 0) + '<br>' +
             t('impDuplicates') + ': ' + (d.duplicate || 0) + ' • ' + t('impInvalid') + ': ' + (d.invalid || 0) + '</span>';
+        if (d.bundlesMarked > 0) {
+            html += '<br><span style="color:#888">' +
+                (LANG === 'ru' ? 'Наборы, отмеченные по составу' : 'Bundles marked from owned components') +
+                ': ' + d.bundlesMarked + '</span>';
+        }
 
         if (d.byType && typeof d.byType === 'object') {
             var byCat = {};
@@ -5064,7 +5219,11 @@
                     db[id] = {
                         name: item.name || id,
                         type: normalizeType(item.type ? item.type.value : null) || eps[i][1] || 'unknown',
-                        rarity: rar, series: ser
+                        rarity: rar,
+                        series: ser,
+                        builtInEmoteIds: Array.isArray(item.builtInEmoteIds)
+                            ? item.builtInEmoteIds.filter(function(emoteId) { return typeof emoteId === 'string'; })
+                            : []
                     };
                 }
             } catch(e) {}
@@ -5210,6 +5369,46 @@
             items = items.concat(processItemsFromProfile(ci, fngg, cdb, seen, skipped, unmappedItems, prefixStats));
             items = applyImportFilter(items);
 
+            var existingIds = [];
+            var existingSet = {};
+            try {
+                var pageItems = unsafeWindow.LockerItems;
+                if (Array.isArray(pageItems)) {
+                    for (var li = 0; li < pageItems.length; li++) {
+                        var existingId = String(pageItems[li]);
+                        if (/^\d+$/.test(existingId) && !existingSet[existingId]) {
+                            existingSet[existingId] = true;
+                            existingIds.push(existingId);
+                        }
+                    }
+                }
+            } catch(e) {}
+            var hasExisting = existingIds.length > 0;
+            var targetSet = new Set(existingIds);
+            items.forEach(function(item) { targetSet.add(String(item.fid)); });
+            var trackedBundles = trackedBundlesForLocker(fnggId);
+            var completedBundles = 0;
+            trackedBundles.forEach(function(bundle) {
+                var bundleId = String(bundle.id || '');
+                var components = bundle.components.map(String);
+                if (
+                    /^\d+$/.test(bundleId) &&
+                    !targetSet.has(bundleId) &&
+                    components.every(function(componentId) { return targetSet.has(componentId); })
+                ) {
+                    items.push({
+                        fid: Number(bundleId),
+                        name: bundle.name || ('Bundle ' + bundleId),
+                        type: 'bundle',
+                        rarity: 'common',
+                        series: null,
+                        acquiredAt: null
+                    });
+                    targetSet.add(bundleId);
+                    completedBundles++;
+                }
+            });
+
             if (!items.length) { working = false; setStatus(t('tryAgain')); updateUI(); toast(t('noItems'), 'err'); return; }
 
             var grouped = { quest: 0, vehicle: 0, system: 0 };
@@ -5225,14 +5424,6 @@
             var totalItems = items.length;
             var totalProcessed = totalItems + skipped.noBid + skipped.noMapping + skipped.duplicate;
 
-            var existingSet = {};
-            try {
-                var pageItems = unsafeWindow.LockerItems;
-                if (pageItems && Array.isArray(pageItems)) {
-                    for (var li = 0; li < pageItems.length; li++) {existingSet[pageItems[li]] = true;}
-                }
-            } catch(e) {}
-            var hasExisting = Object.keys(existingSet).length > 0;
             var newCount = 0;
             if (hasExisting) {
                 for (var n = 0; n < items.length; n++) { if (!existingSet[items[n].fid]) {newCount++;} }
@@ -5260,6 +5451,7 @@
                 alreadyCount: alreadyCount,
                 processed: totalProcessed,
                 skipped: skipped.noMapping,
+                bundlesMarked: completedBundles,
                 quest: grouped.quest,
                 vehicle: grouped.vehicle,
                 system: grouped.system,
@@ -5292,6 +5484,7 @@
                 '\n--- RESULT ---\n' +
                 'Imported: ' + totalItems + '\n' +
                 'Processed: ' + totalProcessed + '\n' +
+                'Bundles marked from owned components: ' + completedBundles + '\n' +
                 (hasExisting ? 'Locker compare: ' + newCount + ' new, ' + alreadyCount + ' already in locker\n' : '') +
                 'Imported by type: ' + kvList(byType) + '\n' +
                 '\n--- SKIPPED ---\n' +
@@ -5312,28 +5505,34 @@
             GM_setValue('debugData', JSON.stringify({ data: statsData, unmapped: unmappedHTML, report: report }));
 
             setStatus(t('sorting'));
-            items.sort(function(a, b) {
-                var ta = typeOrder[a.type] !== undefined ? typeOrder[a.type] : 99;
-                var tb = typeOrder[b.type] !== undefined ? typeOrder[b.type] : 99;
-                if (ta !== tb) {return ta - tb;}
-                if (ta === 17) {
-                    var ia = instrumentSort[a.type] || 99, ib = instrumentSort[b.type] || 99;
-                    if (ia !== ib) {return ia - ib;}
-                }
-                if (ta === 18) {
-                    var ra = racingSort[a.type] || 99, rb = racingSort[b.type] || 99;
-                    if (ra !== rb) {return ra - rb;}
-                }
-                var sc = getScore(b) - getScore(a);
-                if (sc !== 0) {return sc;}
-                return (a.name || '').localeCompare(b.name || '');
-            });
-
             setStatus(t('building'));
+            var importedById = Object.create(null);
+            items.forEach(function(item) { importedById[String(item.fid)] = item; });
+            var existingOrder = Object.create(null);
+            existingIds.forEach(function(id, index) { existingOrder[id] = index; });
+            var idSet = Object.create(null);
             var ids = [];
-            for (var i = 0; i < items.length; i++) {ids.push(items[i].fid);}
-
-            ids.sort(function(a, b) { return a - b; });
+            existingIds.concat(items.map(function(item) { return String(item.fid); })).forEach(function(id) {
+                if (!idSet[id]) {
+                    idSet[id] = true;
+                    ids.push(id);
+                }
+            });
+            ids.sort(function(a, b) {
+                var itemA = importedById[a];
+                var itemB = importedById[b];
+                var datedA = itemA && Number.isFinite(itemA.acquiredAt);
+                var datedB = itemB && Number.isFinite(itemB.acquiredAt);
+                var groupA = datedA ? 1 : (existingOrder[a] !== undefined ? 0 : 2);
+                var groupB = datedB ? 1 : (existingOrder[b] !== undefined ? 0 : 2);
+                if (groupA !== groupB) {return groupA - groupB;}
+                if (groupA === 0) {return existingOrder[a] - existingOrder[b];}
+                if (groupA === 1 && itemA.acquiredAt !== itemB.acquiredAt) {
+                    return itemA.acquiredAt - itemB.acquiredAt;
+                }
+                return Number(a) - Number(b);
+            });
+            ids = ids.map(Number);
 
             var diffs = [];
             for (i = 0; i < ids.length; i++) {diffs.push(i === 0 ? ids[i] : ids[i] - ids[i-1]);}
@@ -5403,6 +5602,10 @@
 
     async function boot() {
         try { await ensureLocale(LANG); } catch(e) {}
+        if (LANG === 'ru') {
+            I18N.ru = I18N.ru || {};
+            I18N.ru.infoWhat = 'Импортирует шкафчик Fortnite на Fortnite.gg, сохраняет уже добавленные предметы и упорядочивает предметы с известной датой получения от старых к новым.';
+        }
         createUI();
         initChapterFilters();
     }

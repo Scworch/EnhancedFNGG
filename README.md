@@ -10,6 +10,12 @@ Tampermonkey userscript with locker tracking and Epic locker import on Fortnite.
 
 Allow the requested Tampermonkey grants and host access; the locker importer needs these to authenticate with Epic and load cosmetic metadata. The script declares GitHub `@updateURL` and `@downloadURL` metadata for automatic updates.
 
+## Import behavior
+
+Locker imports preserve items already present on Fortnite.gg, include mapped built-in emotes, and order dated items by Epic's acquisition timestamp (older first). If Epic does not provide a timestamp, existing locker order is retained and newly imported items use ascending Fortnite.gg IDs as a fallback. A bundle recorded by the extension is also included when all of its recorded components are in the resulting locker.
+
+Shop prices are read from the current, non-struck price text. Existing implausible prices are excluded from totals; the importer repairs them only when it can safely separate a concatenated current price from the listed original price, or when the offer's current price is visible again.
+
 ## Locker Importer attribution
 
 The Fortnite.gg locker importer in `EnhancedFNGG.user.js` is based on Fortnite.gg Locker Importer 4.1.1 by ItsReepze. Attribution is retained in the userscript metadata and this README. Its upstream source is available at [ItsReepze/fngg-locker-importer](https://github.com/ItsReepze/fngg-locker-importer).
