@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.14
+// @version      0.13.15
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3172,7 +3172,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.14';
+    var VERSION = '0.13.15';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3267,6 +3267,8 @@
             backupsRenamed: 'Backup renamed.', backupsDeleted: 'Backup deleted.',
             backupsNoLocker: 'Could not identify this locker. Open a locker page and try again.',
             backupsInvalid: 'The current locker contains invalid item IDs; backup was not saved.',
+            backupsReadFailed: 'Could not read this locker from fortnite.gg (HTTP {n}).',
+            backupsTooLarge: 'This locker is too large for a safe restore request.',
             backupsStorageError: 'Could not read or save local backups. Check browser storage and try again.',
             backupsRestoreStarted: 'Restoring backup…', backupsSame: 'This backup already matches the current locker.',
             statsCollectionH: '📦 Collection', statsCollectionTotal: 'Owned: {n}', shopWishlist: '{n} wishlist items in the shop',
@@ -4776,15 +4778,11 @@
         }
     }
 
-    function saveLockerBackup() {
+    async function saveLockerBackup() {
+        if (backupsWorking) return;
         var lockerId = currentBackupLockerId();
         if (!lockerId) {
             toast(t('backupsNoLocker'), 'err');
-            return;
-        }
-        var currentIds = unsafeWindow.LockerItems;
-        if (!Array.isArray(currentIds) || !validBackupItemIds(currentIds)) {
-            toast(t('backupsInvalid'), 'err');
             return;
         }
         var suggestedName = new Date().toLocaleString(LANG || undefined);
@@ -4792,23 +4790,40 @@
         if (name === null) return;
         name = name.trim().slice(0, 64);
         if (!name) name = suggestedName;
-        var backup = {
-            id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
-            name: name,
-            createdAt: new Date().toISOString(),
-            itemIds: currentIds.map(String)
-        };
+        backupsWorking = true;
+        var panel = $('fngg-backups');
+        var controls = panel ? panel.querySelectorAll('button') : [];
+        controls.forEach(function(button) { button.disabled = true; });
         try {
+            var response = await unsafeWindow.fetch(backupLockerUrl(lockerId), {
+                credentials: 'include',
+                cache: 'no-store'
+            });
+            if (!response.ok) {
+                throw new Error(t('backupsReadFailed').replace('{n}', String(response.status)));
+            }
+            var currentIds = parseLockerItems(await response.text());
+            if (!validBackupItemIds(currentIds)) {
+                throw new Error(t('backupsInvalid'));
+            }
+            var backup = {
+                id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+                name: name,
+                createdAt: new Date().toISOString(),
+                itemIds: currentIds.map(String)
+            };
             var backups = readLockerBackups(lockerId);
             backups.push(backup);
             writeLockerBackups(lockerId, backups);
+            renderLockerBackups();
+            toast(t('backupsSaved').replace('{name}', name), 'ok');
         } catch(error) {
-            toast(t('backupsStorageError'), 'err');
+            toast(error.message || t('backupsStorageError'), 'err');
             console.error('[EnhancedFNGG] Could not save locker backup.', error);
-            return;
+        } finally {
+            backupsWorking = false;
+            controls.forEach(function(button) { button.disabled = false; });
         }
-        renderLockerBackups();
-        toast(t('backupsSaved').replace('{name}', name), 'ok');
     }
 
     async function restoreLockerBackup(lockerId, backup) {
@@ -4829,6 +4844,10 @@
             if (!validBackupItemIds(backup.itemIds) || !validBackupItemIds(currentIds)) {
                 throw new Error(t('backupsInvalid'));
             }
+            var restoreIds = backup.itemIds.join(',');
+            if (restoreIds.length > 512000 || currentIds.join(',').length > 512000) {
+                throw new Error(t('backupsTooLarge'));
+            }
             if (sameIdOrder(currentIds, backup.itemIds)) {
                 toast(t('backupsSame'), 'ok');
                 return;
@@ -4838,25 +4857,20 @@
             if (currentIds.length) {
                 var deleteResponse = await unsafeWindow.api('/locker', {
                     method: 'POST',
-                    body: 'delete=' + encodeURIComponent(currentIds.join(','))
+                    body: 'delete=' + currentIds.join(',')
                 });
                 if (!deleteResponse || !deleteResponse.ok) {
                     throw new Error('Fortnite.gg rejected locker clearing' +
                         (deleteResponse ? ' (HTTP ' + deleteResponse.status + ').' : '.'));
                 }
             }
-            var batchSize = 500;
-            for (var start = 0; start < backup.itemIds.length; start += batchSize) {
-                var ids = backup.itemIds.slice(start, start + batchSize);
-                var addResponse = await unsafeWindow.api('/locker', {
-                    method: 'POST',
-                    body: 'add=' + encodeURIComponent(ids.join(','))
-                });
-                if (!addResponse || !addResponse.ok) {
-                    throw new Error('Fortnite.gg rejected restore batch ' +
-                        (Math.floor(start / batchSize) + 1) +
-                        (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
-                }
+            var addResponse = await unsafeWindow.api('/locker', {
+                method: 'POST',
+                body: 'add=' + restoreIds
+            });
+            if (!addResponse || !addResponse.ok) {
+                throw new Error('Fortnite.gg rejected the locker restore' +
+                    (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
             }
             var verifyResponse = await pageFetch(lockerUrl, {
                 credentials: 'include',
@@ -6405,6 +6419,8 @@
                 backupsDeleted: 'Резервная копия удалена.',
                 backupsNoLocker: 'Не удалось определить ID шкафчика. Откройте страницу шкафчика и попробуйте снова.',
                 backupsInvalid: 'В текущем шкафчике есть некорректные ID предметов; копия не сохранена.',
+                backupsReadFailed: 'Не удалось прочитать шкафчик с fortnite.gg (HTTP {n}).',
+                backupsTooLarge: 'Шкафчик слишком большой для безопасного запроса восстановления.',
                 backupsStorageError: 'Не удалось прочитать или сохранить локальные копии. Проверьте хранилище браузера.',
                 backupsRestoreStarted: 'Восстановление копии…',
                 backupsSame: 'Эта копия уже совпадает с текущим шкафчиком.'

@@ -16,7 +16,7 @@ Locker imports retain items already present on Fortnite.gg, re-sort them when Ep
 
 When the compressed import would exceed a safe URL length, the script imports a URL-safe first part, then uses Fortnite.gg's supported locker-add POST for the missing IDs in order. It saves the continuation before navigating, can resume after an interrupted POST, and verifies the complete locker contents and order before finishing.
 
-On desktop locker pages, the left-side backup tab can save named snapshots of the current ordered locker. Snapshots are stored locally in Tampermonkey storage and isolated by locker ID. Each entry shows its saved date and item count; it can be renamed, deleted, or restored. Restore asks for confirmation, replaces the current contents in batches, then verifies the exact item list and order before refreshing the page.
+On desktop locker pages, the left-side backup tab can save named snapshots of the current ordered locker. Snapshots are stored locally in Tampermonkey storage and isolated by locker ID. Each entry shows its saved date and item count; it can be renamed, deleted, or restored. Saving reads the current locker from Fortnite.gg, and restore asks for confirmation, replaces its contents in one ordered request, then verifies the exact item list and order before refreshing the page.
 
 Shop prices are read from the current, non-struck price text. Existing implausible prices are excluded from totals; the importer repairs them only when it can safely separate a concatenated current price from the listed original price, or when the offer's current price is visible again.
 
