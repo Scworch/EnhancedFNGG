@@ -14,6 +14,8 @@ Allow the requested Tampermonkey grants and host access; the locker importer nee
 
 Locker imports retain items already present on Fortnite.gg, re-sort them when Epic profile data is available, and include mapped built-in emotes. Newly imported items with Epic acquisition timestamps are ordered newest first; items without timestamps follow in reverse Epic profile order, placing the oldest items at the end. The importer loads Fortnite.gg's bundle catalog and marks a bundle whenever every mapped component is in the resulting locker.
 
+When the compressed import would exceed a safe URL length, the script submits it in a POST body and verifies the returned locker order before navigating away.
+
 Shop prices are read from the current, non-struck price text. Existing implausible prices are excluded from totals; the importer repairs them only when it can safely separate a concatenated current price from the listed original price, or when the offer's current price is visible again.
 
 ## Locker Importer attribution

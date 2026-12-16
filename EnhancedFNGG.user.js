@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.5
+// @version      0.13.6
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -63,6 +63,7 @@
     const MAX_ATTEMPTS = 3;
     const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
     const MAX_OFFER_PRICE = 100000;
+    const MAX_IMPORT_URL_LENGTH = 7000;
 
     let settings = readSettings();
     let renderTimer = 0;
@@ -3523,6 +3524,67 @@
         }
     }
 
+    function verifyImportedLocker(html, expectedIds) {
+        var match = html.match(/(?:window\.)?\bLockerItems\s*=\s*(\[[\s\S]*?\])\s*;/);
+        if (!match) {
+            throw new Error('Не удалось проверить результат импорта. Откройте шкафчик и убедитесь, что предметы добавлены, прежде чем повторять импорт.');
+        }
+
+        var actualIds;
+        try {
+            actualIds = JSON.parse(match[1]);
+        } catch(e) {
+            throw new Error('Fortnite.gg вернул список шкафчика в неизвестном формате; проверьте шкафчик перед повтором.');
+        }
+        if (
+            !Array.isArray(actualIds) ||
+            actualIds.length !== expectedIds.length ||
+            actualIds.some(function(id, index) { return String(id) !== String(expectedIds[index]); })
+        ) {
+            throw new Error('Fortnite.gg не подтвердил полный импорт в заданном порядке. Проверьте шкафчик перед повторной попыткой.');
+        }
+    }
+
+    async function postLargeLockerImport(lockerId, compressedData, expectedIds) {
+        var pageFetch = unsafeWindow.fetch.bind(unsafeWindow);
+        var controller = unsafeWindow.AbortController ? new unsafeWindow.AbortController() : null;
+        var timeout = controller
+            ? unsafeWindow.setTimeout(function() { controller.abort(); }, REQUEST_TIMEOUT)
+            : null;
+        var url = '/locker?id=' + encodeURIComponent(lockerId);
+        try {
+            var response = await pageFetch(url, {
+                method: 'POST',
+                credentials: 'include',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                body: 'import=' + encodeURIComponent(compressedData),
+                signal: controller ? controller.signal : undefined
+            });
+            if (!response.ok) {
+                throw new Error('Fortnite.gg отклонил большой импорт (HTTP ' + response.status + ').');
+            }
+
+            var verifyResponse = await pageFetch(url, {
+                method: 'GET',
+                credentials: 'include',
+                cache: 'no-store',
+                signal: controller ? controller.signal : undefined
+            });
+            if (!verifyResponse.ok) {
+                throw new Error('Не удалось перечитать шкафчик после импорта (HTTP ' + verifyResponse.status + ').');
+            }
+            verifyImportedLocker(await verifyResponse.text(), expectedIds);
+        } catch(error) {
+            if (error && error.name === 'AbortError') {
+                throw new Error('Истекло время ожидания большого импорта. Проверьте шкафчик перед повторной попыткой.');
+            }
+            throw error;
+        } finally {
+            if (timeout) unsafeWindow.clearTimeout(timeout);
+        }
+    }
+
     // Short reason shown next to "fortnite.gg not reachable" so users can tell
     // a timeout or blocked connection apart from a server error when reporting it
     function fnggErrorDetail(r) {
@@ -5047,10 +5109,36 @@
                 }, function() { toast(t('couldntCopy'), 'err'); });
             };
 
-            $('contbtn').onclick = function() {
-                modal('smodal', false);
-                var url = $('smodal').dataset.url;
-                if (url) {location.href = url;}
+            $('contbtn').onclick = async function() {
+                var modalElement = $('smodal');
+                var url = modalElement.dataset.url;
+                var compressedData = modalElement.dataset.importBody;
+                if (!url) return;
+                if (!compressedData) {
+                    modal('smodal', false);
+                    location.href = url;
+                    return;
+                }
+
+                var button = $('contbtn');
+                button.disabled = true;
+                button.textContent = 'Импортирование шкафчика…';
+                try {
+                    var expectedIds = modalElement.dataset.expectedIds.split(',');
+                    await postLargeLockerImport(modalElement.dataset.lockerId, compressedData, expectedIds);
+                    modal('smodal', false);
+                    location.href = modalElement.dataset.lockerurl;
+                } catch(error) {
+                    button.disabled = false;
+                    button.textContent = t('continueBtn');
+                    GM_setValue('lastImportError', JSON.stringify({
+                        at: new Date().toISOString(),
+                        message: error.message || 'Не удалось импортировать большой шкафчик.',
+                        stack: error && error.stack ? error.stack : ''
+                    }));
+                    toast(error.message || 'Не удалось импортировать большой шкафчик.', 'err');
+                    console.error('[FNGG Locker Importer] Large import failed.', error);
+                }
             };
             var debugData = GM_getValue('debugData', null);
             if (debugData) {
@@ -5613,9 +5701,11 @@
             }
             var b64 = btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 
-            var importUrl = 'https://fortnite.gg/locker?id=' + fnggId + '&import=' + b64;
+            var lockerUrl = 'https://fortnite.gg/locker?id=' + fnggId;
+            var importUrl = lockerUrl + '&import=' + b64;
+            var usePostImport = importUrl.length > MAX_IMPORT_URL_LENGTH;
 
-            if (importUrl.length > 32000) {
+            if (usePostImport && b64.length > 512000) {
                 setStatus(t('lockerTooLarge'));
                 toast(t('lockerTooLarge') + ' (' + items.length + ')', 'err');
                 working = false; updateUI();
@@ -5639,8 +5729,11 @@
             var s = getSettings();
             if (s.autoLogout === undefined || s.autoLogout) {GM_setValue('pendingAutoLogout', 'true');}
 
-            $('smodal').dataset.url = importUrl;
-            $('smodal').dataset.lockerurl = 'https://fortnite.gg/locker?id=' + fnggId;
+            $('smodal').dataset.url = usePostImport ? lockerUrl : importUrl;
+            $('smodal').dataset.importBody = usePostImport ? b64 : '';
+            $('smodal').dataset.lockerId = fnggId;
+            $('smodal').dataset.expectedIds = usePostImport ? ids.join(',') : '';
+            $('smodal').dataset.lockerurl = lockerUrl;
             $('smodal').dataset.count = String(items.length);
             var countEl = $('icnt');
             if (countEl) {countEl.innerHTML = '<strong>' + items.length + '</strong>';}
