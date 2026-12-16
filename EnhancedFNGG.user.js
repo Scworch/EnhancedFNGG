@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.8
+// @version      0.13.9
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3594,7 +3594,19 @@
             actualIds.length !== expectedIds.length ||
             actualIds.some(function(id, index) { return String(id) !== String(expectedIds[index]); })
         ) {
-            throw new Error(errorMessage);
+            var actualLength = Array.isArray(actualIds) ? actualIds.length : 0;
+            throw new Error(errorMessage + ' Ожидалось: ' + expectedIds.length + ', получено: ' + actualLength + '.');
+        }
+    }
+
+    function verifyLockerPrefix(actualIds, expectedIds, minimumLength) {
+        if (
+            !Array.isArray(actualIds) ||
+            actualIds.length < minimumLength ||
+            actualIds.length > expectedIds.length ||
+            actualIds.some(function(id, index) { return String(id) !== String(expectedIds[index]); })
+        ) {
+            throw new Error('Список шкафчика не совпал с уже обработанной частью импорта. Проверьте его перед повтором.');
         }
     }
 
@@ -3627,11 +3639,7 @@
             var expectedIds = state.expectedIds;
             var firstCount = state.firstCount;
             var currentIds = unsafeWindow.LockerItems;
-            verifyLockerOrder(
-                currentIds,
-                expectedIds.slice(0, firstCount),
-                'Fortnite.gg не подтвердил первую часть импорта. Проверьте шкафчик перед повторной попыткой.'
-            );
+            verifyLockerPrefix(currentIds, expectedIds, firstCount);
 
             var currentSet = Object.create(null);
             currentIds.forEach(function(id) { currentSet[String(id)] = true; });
@@ -3661,10 +3669,10 @@
             }
             verifyImportedLocker(await verifyResponse.text(), expectedIds);
 
-            GM_deleteValue(CHUNKED_IMPORT_KEY);
-            GM_deleteValue('lastImportError');
-            if (state.autoLogout) GM_setValue('pendingAutoLogout', 'true');
-            else GM_deleteValue('pendingAutoLogout');
+            await GM_deleteValue(CHUNKED_IMPORT_KEY);
+            await GM_deleteValue('lastImportError');
+            if (state.autoLogout) await GM_setValue('pendingAutoLogout', 'true');
+            else await GM_deleteValue('pendingAutoLogout');
             unsafeWindow.location.replace(state.lockerUrl);
             return { redirected: true };
         } catch(error) {
@@ -3674,9 +3682,9 @@
             if (state && typeof state === 'object') {
                 state.status = 'failed';
                 state.error = message;
-                GM_setValue(CHUNKED_IMPORT_KEY, JSON.stringify(state));
+                await GM_setValue(CHUNKED_IMPORT_KEY, JSON.stringify(state));
             }
-            GM_setValue('lastImportError', JSON.stringify({
+            await GM_setValue('lastImportError', JSON.stringify({
                 at: new Date().toISOString(),
                 message: message,
                 stack: error && error.stack ? error.stack : ''
@@ -5223,9 +5231,9 @@
                 button.disabled = true;
                 button.textContent = 'Подготовка импорта…';
                 try {
-                    GM_deleteValue('pendingAutoLogout');
-                    GM_deleteValue('lastImportError');
-                    GM_setValue(CHUNKED_IMPORT_KEY, JSON.stringify({
+                    await GM_deleteValue('pendingAutoLogout');
+                    await GM_deleteValue('lastImportError');
+                    await GM_setValue(CHUNKED_IMPORT_KEY, JSON.stringify({
                         status: 'pending',
                         lockerId: modalElement.dataset.lockerId,
                         lockerUrl: modalElement.dataset.lockerurl,
@@ -5823,7 +5831,7 @@
 
             var s = getSettings();
             var shouldAutoLogout = s.autoLogout === undefined || s.autoLogout;
-            if (useChunkedImport) GM_deleteValue('pendingAutoLogout');
+            if (useChunkedImport) await GM_deleteValue('pendingAutoLogout');
             else if (shouldAutoLogout) GM_setValue('pendingAutoLogout', 'true');
 
             $('smodal').dataset.url = importUrl;
@@ -5887,13 +5895,9 @@
         if (savedChunkedImport) {
             try {
                 var chunkedState = JSON.parse(savedChunkedImport);
-                if (chunkedState.status === 'failed') {
-                    chunkedImportError = chunkedState.error;
-                } else {
-                    var resumeResult = await resumeChunkedLockerImport(chunkedState);
-                    if (resumeResult.redirected) return;
-                    chunkedImportError = resumeResult.error;
-                }
+                var resumeResult = await resumeChunkedLockerImport(chunkedState);
+                if (resumeResult.redirected) return;
+                chunkedImportError = resumeResult.error;
             } catch(error) {
                 chunkedImportError = error && error.message
                     ? error.message
