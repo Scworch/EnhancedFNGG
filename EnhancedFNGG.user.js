@@ -5556,7 +5556,7 @@
             ids = ids.map(Number);
 
             var diffs = [];
-            for (i = 0; i < ids.length; i++) {diffs.push(i === 0 ? ids[i] : ids[i] - ids[i-1]);}
+            for (var i = 0; i < ids.length; i++) {diffs.push(i === 0 ? ids[i] : ids[i] - ids[i-1]);}
 
             var str = created + ',' + diffs.join(',');
             var comp = pako.deflateRaw(str, { level: 9 });
