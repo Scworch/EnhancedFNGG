@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.10
+// @version      0.13.12
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3172,7 +3172,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '4.1.1';
+    var VERSION = '0.13.12';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3182,7 +3182,7 @@
     var HTTP_RETRIES = 2;
     var AUTO_LOGOUT_DELAY = 2000;
     var COSMETICS_CACHE_TTL = 86400000;
-    var COSMETICS_SCHEMA_VERSION = '2';
+    var COSMETICS_SCHEMA_VERSION = '3';
     var UPDATE_CHECK_INTERVAL = 86400000;
     var LOCALES_BASE = 'https://raw.githubusercontent.com/ItsReepze/fngg-locker-importer/main/locales/';
     var LOCALES_CACHE_TTL = 604800000;
@@ -3258,6 +3258,17 @@
             presetsDelete: 'Delete', presetsSaved: 'Preset “{name}” saved.',
             presetsDeleted: 'Preset deleted.', presetsOverwrite: 'Overwrite preset “{name}”?',
             presetsExport: 'Export', presetsImport: 'Import', presetsExported: 'Presets copied to clipboard.', presetsImportPrompt: 'Paste exported presets here:', presetsImported: '{n} presets imported.', presetsImportFail: 'Invalid preset data.',
+            backupsTitle: 'Locker Backups', backupsDesc: 'Private local snapshots of this locker. Restore replaces its current contents.',
+            backupsNamePrompt: 'Backup name…', backupsSaveBtn: 'Save current locker', backupsEmpty: 'No backups saved yet.',
+            backupsCount: '{n} items', backupsRestore: 'Restore', backupsRename: 'Rename', backupsDelete: 'Delete',
+            backupsRestoreConfirm: 'Replace the current locker with backup “{name}” containing {n} items?',
+            backupsDeleteConfirm: 'Delete backup “{name}”?', backupsRenamePrompt: 'Backup name:',
+            backupsSaved: 'Backup “{name}” saved.', backupsRestored: 'Backup restored.',
+            backupsRenamed: 'Backup renamed.', backupsDeleted: 'Backup deleted.',
+            backupsNoLocker: 'Could not identify this locker. Open a locker page and try again.',
+            backupsInvalid: 'The current locker contains invalid item IDs; backup was not saved.',
+            backupsStorageError: 'Could not read or save local backups. Check browser storage and try again.',
+            backupsRestoreStarted: 'Restoring backup…', backupsSame: 'This backup already matches the current locker.',
             statsCollectionH: '📦 Collection', statsCollectionTotal: 'Owned: {n}', shopWishlist: '{n} wishlist items in the shop',
             impItems: '{n} items imported', impNew: '+{n} new', impAlready: '{n} already in locker', impProcessed: 'Total processed',
             impSkipped: '{n} backend items skipped', impQuests: 'Quests & challenges', impVehicles: 'Vehicles', impSystem: 'System & tokens',
@@ -3944,9 +3955,13 @@
             var item = {
                 fid: Number(fid),
                 name: meta.name || bid,
+                backendId: bid,
                 type: type,
                 rarity: meta.rarity || 'common',
                 series: meta.series || null,
+                set: meta.set || null,
+                releaseOrder: meta.releaseOrder,
+                petReward: /^petid_/i.test(bid),
                 acquiredAt: acquiredAt
             };
             result.push(item);
@@ -3976,32 +3991,115 @@
         return result;
     }
 
-    function findCompletedBundles(bundleCatalog, fngg, targetSet) {
+    function findCompletedBundles(bundleCatalog, fngg, targetSet, items, existingOrder) {
         var completed = [];
+        var itemsById = Object.create(null);
+        items.forEach(function(item) { itemsById[String(item.fid)] = item; });
+
         Object.keys(bundleCatalog).forEach(function(backendId) {
             var bundle = bundleCatalog[backendId];
             var bundleId = fngg[backendId.toLowerCase()];
             if (!bundleId || isNaN(bundleId) || !bundle || !Array.isArray(bundle.items) || !bundle.items.length) return;
 
-            var componentIds = bundle.items.map(function(itemBackendId) {
+            var rawComponentIds = bundle.items.map(function(itemBackendId) {
                 return fngg[String(itemBackendId).toLowerCase()];
             });
-            if (componentIds.some(function(id) { return !id || isNaN(id); })) return;
-
-            componentIds = [...new Set(componentIds.map(String))];
+            var componentIds = [...new Set(rawComponentIds.filter(function(id) { return id && !isNaN(id); }).map(String))];
             var lockerBundleId = String(bundleId);
+            var alreadyInLocker = existingOrder[lockerBundleId] !== undefined;
+            var allComponentsOwned = componentIds.length === bundle.items.length &&
+                componentIds.every(function(componentId) { return targetSet.has(componentId); });
+            if (!alreadyInLocker && !allComponentsOwned) return;
+
+            var related = componentIds.map(function(id) {
+                return {
+                    id: id,
+                    item: itemsById[id] || null,
+                    sourceOrder: itemsById[id] && Number.isFinite(itemsById[id].sourceOrder)
+                        ? itemsById[id].sourceOrder
+                        : existingOrder[id]
+                };
+            });
+            var dates = related
+                .map(function(entry) { return entry.item && entry.item.acquiredAt; })
+                .filter(Number.isFinite)
+                .sort(function(a, b) { return a - b; });
+            var sourceOrders = related
+                .map(function(entry) { return entry.sourceOrder; })
+                .filter(Number.isFinite)
+                .sort(function(a, b) { return a - b; });
+            var existingBundle = itemsById[lockerBundleId];
+            var explicitDate = existingBundle && Number.isFinite(existingBundle.acquiredAt)
+                ? existingBundle.acquiredAt
+                : (bundle.acquiredAt || bundle.creation_time || bundle.createdAt);
+            var acquiredAt = typeof explicitDate === 'number' ? explicitDate : Date.parse(explicitDate || '');
+            if (!Number.isFinite(acquiredAt)) acquiredAt = null;
             if (
-                !targetSet.has(lockerBundleId) &&
-                componentIds.every(function(componentId) { return targetSet.has(componentId); })
+                acquiredAt === null &&
+                dates.length === related.length &&
+                dates.every(function(date) { return date === dates[0]; })
             ) {
-                completed.push({
-                    id: Number(bundleId),
-                    name: backendId,
-                    components: componentIds
-                });
+                acquiredAt = dates[0];
             }
+            var sortAt = acquiredAt;
+            if (sortAt === null && dates.length) {
+                sortAt = dates[Math.floor(dates.length / 2)];
+            }
+            var anchor = null;
+            if (sortAt !== null && dates.length) {
+                var closestDifference = Infinity;
+                related.forEach(function(entry) {
+                    var date = entry.item && entry.item.acquiredAt;
+                    if (Number.isFinite(date) && Math.abs(date - sortAt) < closestDifference) {
+                        closestDifference = Math.abs(date - sortAt);
+                        anchor = entry;
+                    }
+                });
+            } else if (sourceOrders.length) {
+                var middleOrder = sourceOrders[Math.floor(sourceOrders.length / 2)];
+                anchor = related.find(function(entry) { return entry.sourceOrder === middleOrder; }) || null;
+            }
+            completed.push({
+                id: Number(bundleId),
+                name: backendId,
+                components: componentIds,
+                alreadyInLocker: alreadyInLocker,
+                acquiredAt: acquiredAt,
+                sortAt: sortAt,
+                sourceOrder: anchor && Number.isFinite(anchor.sourceOrder) ? anchor.sourceOrder : null,
+                anchorId: anchor ? anchor.id : null
+            });
         });
         return completed;
+    }
+
+    function anchorPetQuestRewards(items) {
+        var byBackendId = Object.create(null);
+        items.forEach(function(item) {
+            if (item.backendId) byBackendId[item.backendId.toLowerCase()] = item;
+        });
+        items.forEach(function(item) {
+            if (!item.petReward || !item.backendId) return;
+            var suffix = item.backendId.replace(/^petid_/i, '');
+            var parent = byBackendId[('petcarrier_' + suffix).toLowerCase()];
+            if (!parent) {
+                parent = items.find(function(candidate) {
+                    return /^petcarrier_/i.test(candidate.backendId || '') &&
+                        candidate.name && item.name &&
+                        candidate.name.toLowerCase() === item.name.toLowerCase();
+                }) || null;
+            }
+            if (!parent) return;
+
+            item.anchorId = String(parent.fid);
+            if (!Number.isFinite(item.acquiredAt) && Number.isFinite(parent.acquiredAt)) {
+                item.sortAt = parent.acquiredAt;
+            }
+            if (!Number.isFinite(item.acquiredAt) && Number.isFinite(parent.sourceOrder)) {
+                item.sourceOrder = parent.sourceOrder;
+            }
+            item.petParentId = parent.backendId;
+        });
     }
 
     GM_addStyle(`
@@ -4030,6 +4128,26 @@
         #fngg-presets.show{transform:translateX(0);opacity:1;pointer-events:auto}
         #fngg-presets .fngg-hdr{border-radius:0 16px 0 0}
         #fngg-presets .body{padding:12px}
+        #fngg-btab{position:fixed;top:196px;left:0;width:22px;height:40px;background:rgba(15,15,18,.65);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);border:1px solid rgba(255,255,255,.12);border-left:0;border-radius:0 6px 6px 0;cursor:pointer;z-index:999;display:flex;align-items:center;justify-content:center;font-size:12px;transition:left .3s ease,background .2s;opacity:.85}
+        #fngg-btab:hover{background:rgba(40,40,45,.8);opacity:1}
+        #fngg-btab.open{left:350px}
+        #fngg-backups{position:fixed;top:60px;bottom:15px;left:0;width:350px;background:rgba(15,15,18,.72);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);border:1px solid rgba(255,255,255,.12);border-left:0;border-radius:0 16px 16px 0;font-family:fn,sans-serif;z-index:999;box-shadow:0 8px 32px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.05) inset;transform:translateX(-105%);opacity:0;transition:all .3s ease;pointer-events:none;overflow-y:auto}
+        #fngg-backups.show{transform:translateX(0);opacity:1;pointer-events:auto}
+        #fngg-backups .fngg-hdr{border-radius:0 16px 0 0}
+        #fngg-backups .body{padding:12px}
+        .bdesc{font-size:12px;color:#aaa;line-height:1.45;margin:0 0 10px}
+        .bsave{width:100%;height:36px;margin:0 0 12px;color:#f0db4f;font-weight:700}
+        .brow{padding:10px;margin-bottom:8px;background:linear-gradient(135deg,rgba(255,255,255,.055),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.1);border-radius:10px}
+        .browtop{display:flex;align-items:center;gap:8px}
+        .bmark{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:7px;background:rgba(240,219,79,.12);color:#f0db4f;font-size:12px}
+        .binfo{flex:1;min-width:0}
+        .bname{font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .bmeta{font-size:11px;color:#92929a;margin-top:3px}
+        .bactions{display:flex;gap:6px;margin-top:9px}
+        .bactions button{flex:1;height:29px;font-size:11px}
+        .brestore{color:#f0db4f!important;border-color:rgba(240,219,79,.35)!important}
+        .bmuted{color:#aaa!important}
+        .bempty{font-size:12px;color:#777;text-align:center;padding:16px 0}
         .pdesc{font-size:12px;color:#aaa;line-height:1.45;margin:0}
         .presave{display:flex;gap:7px;margin:9px 0 12px}
         .presave input{flex:1;max-width:none;cursor:text}
@@ -4288,6 +4406,7 @@
 
     var statsLoaded = false;
     var statsLoading = false;
+    var backupsWorking = false;
     var fnggMapMem = null;
     (function migratePanels() {
         var s = getSettings();
@@ -4311,15 +4430,19 @@
     }
 
     function syncLeftTabs() {
-        var lo = ($('fngg-stats') && $('fngg-stats').classList.contains('show')) || ($('fngg-presets') && $('fngg-presets').classList.contains('show'));
+        var lo = ['fngg-stats', 'fngg-presets', 'fngg-backups'].some(function(id) {
+            return $(id) && $(id).classList.contains('show');
+        });
         if ($('fngg-stab')) {$('fngg-stab').classList.toggle('open', !!lo);}
         if ($('fngg-ptab')) {$('fngg-ptab').classList.toggle('open', !!lo);}
+        if ($('fngg-btab')) {$('fngg-btab').classList.toggle('open', !!lo);}
     }
     function toggleStats(open) {
         var sp2 = $('fngg-stats'), st = $('fngg-stab');
         if (!sp2) {return;}
         if (panelMinimized()) {open = false;}
         if (open && $('fngg-presets') && $('fngg-presets').classList.contains('show')) {togglePresets(false);}
+        if (open && $('fngg-backups') && $('fngg-backups').classList.contains('show')) {toggleBackups(false);}
         sp2.classList.toggle('show', open);
         saveSetting('statsOpen', open);
         if (st) {st.style.display = panelMinimized() ? 'none' : '';}
@@ -4489,6 +4612,7 @@
         if (panelMinimized()) {open = false;}
         if (open && !presetsEligible()) {open = false;}
         if (open && $('fngg-stats') && $('fngg-stats').classList.contains('show')) {toggleStats(false);}
+        if (open && $('fngg-backups') && $('fngg-backups').classList.contains('show')) {toggleBackups(false);}
         pp.classList.toggle('show', open);
         saveSetting('presetsOpen', open);
         if (pt) {pt.style.display = (presetsEligible() && !panelMinimized()) ? '' : 'none';}
@@ -4507,6 +4631,261 @@
         var show = presetsEligible() && !panelMinimized();
         pt.style.display = show ? '' : 'none';
         if (!show && pp && pp.classList.contains('show')) {togglePresets(false);}
+    }
+
+    function currentBackupLockerId() {
+        var match = location.pathname.toLowerCase().match(/^\/locker\/?$/) &&
+            location.search.match(/[?&]id=(\d+)(?:&|$)/);
+        return match ? match[1] : null;
+    }
+
+    function backupStorageKey(lockerId) {
+        return 'enhanced-fngg:locker-backups:v1:' + lockerId;
+    }
+
+    function readLockerBackups(lockerId) {
+        var value = GM_getValue(backupStorageKey(lockerId), null);
+        if (value == null || value === '') return [];
+        if (typeof value === 'string') value = JSON.parse(value);
+        if (!value || value.version !== 1 || !Array.isArray(value.backups)) {
+            throw new Error('Unsupported backup storage format.');
+        }
+        if (!value.backups.every(function(backup) {
+            return backup && typeof backup.id === 'string' && typeof backup.name === 'string' &&
+                typeof backup.createdAt === 'string' && validBackupItemIds(backup.itemIds);
+        })) {
+            throw new Error('Invalid locker backup record.');
+        }
+        return value.backups;
+    }
+
+    function writeLockerBackups(lockerId, backups) {
+        GM_setValue(backupStorageKey(lockerId), JSON.stringify({ version: 1, backups: backups }));
+    }
+
+    function validBackupItemIds(ids) {
+        return Array.isArray(ids) && ids.every(function(id) {
+            return /^\d+$/.test(String(id)) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+        });
+    }
+
+    function backupLockerUrl(lockerId) {
+        return 'https://fortnite.gg/locker?id=' + encodeURIComponent(lockerId);
+    }
+
+    function sameIdOrder(actual, expected) {
+        return Array.isArray(actual) && actual.length === expected.length &&
+            actual.every(function(id, index) { return String(id) === String(expected[index]); });
+    }
+
+    function renderLockerBackups() {
+        var list = $('fngg-backup-list');
+        if (!list) return;
+        var lockerId = currentBackupLockerId();
+        if (!lockerId) {
+            list.innerHTML = '<div class="bempty">' + esc(t('backupsNoLocker')) + '</div>';
+            return;
+        }
+        try {
+            var backups = readLockerBackups(lockerId);
+            if (!backups.length) {
+                list.innerHTML = '<div class="bempty">' + esc(t('backupsEmpty')) + '</div>';
+                return;
+            }
+            list.innerHTML = backups.slice().sort(function(a, b) {
+                return String(b.createdAt).localeCompare(String(a.createdAt));
+            }).map(function(backup) {
+                var date = new Date(backup.createdAt);
+                var formattedDate = Number.isNaN(date.getTime()) ? String(backup.createdAt) :
+                    new Intl.DateTimeFormat(LANG || undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+                var countText = t('backupsCount').replace('{n}', String(backup.itemIds.length));
+                return '<div class="brow" data-backup-id="' + esc(backup.id) + '">' +
+                    '<div class="browtop"><span class="bmark">↶</span><div class="binfo"><div class="bname">' + esc(backup.name) +
+                    '</div><div class="bmeta">' + esc(formattedDate) + ' · ' + esc(countText) + '</div></div></div>' +
+                    '<div class="bactions"><button class="fngg-hbtn brestore" data-action="restore">' + esc(t('backupsRestore')) +
+                    '</button><button class="fngg-hbtn bmuted" data-action="rename">' + esc(t('backupsRename')) +
+                    '</button><button class="fngg-hbtn bmuted" data-action="delete">' + esc(t('backupsDelete')) + '</button></div></div>';
+            }).join('');
+            list.querySelectorAll('.brow').forEach(function(row) {
+                row.querySelectorAll('button[data-action]').forEach(function(button) {
+                    button.onclick = function() {
+                        handleLockerBackupAction(row.getAttribute('data-backup-id'), button.getAttribute('data-action'));
+                    };
+                });
+            });
+        } catch(error) {
+            list.innerHTML = '<div class="bempty">' + esc(t('backupsStorageError')) + '</div>';
+            console.error('[EnhancedFNGG] Could not read locker backups.', error);
+        }
+    }
+
+    function saveLockerBackup() {
+        var lockerId = currentBackupLockerId();
+        if (!lockerId) {
+            toast(t('backupsNoLocker'), 'err');
+            return;
+        }
+        var currentIds = unsafeWindow.LockerItems;
+        if (!Array.isArray(currentIds) || !validBackupItemIds(currentIds)) {
+            toast(t('backupsInvalid'), 'err');
+            return;
+        }
+        var suggestedName = new Date().toLocaleString(LANG || undefined);
+        var name = window.prompt(t('backupsNamePrompt'), suggestedName);
+        if (name === null) return;
+        name = name.trim().slice(0, 64);
+        if (!name) name = suggestedName;
+        var backup = {
+            id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+            name: name,
+            createdAt: new Date().toISOString(),
+            itemIds: currentIds.map(String)
+        };
+        try {
+            var backups = readLockerBackups(lockerId);
+            backups.push(backup);
+            writeLockerBackups(lockerId, backups);
+        } catch(error) {
+            toast(t('backupsStorageError'), 'err');
+            console.error('[EnhancedFNGG] Could not save locker backup.', error);
+            return;
+        }
+        renderLockerBackups();
+        toast(t('backupsSaved').replace('{name}', name), 'ok');
+    }
+
+    async function restoreLockerBackup(lockerId, backup) {
+        if (backupsWorking) return;
+        backupsWorking = true;
+        var panel = $('fngg-backups');
+        var controls = panel ? panel.querySelectorAll('button') : [];
+        controls.forEach(function(button) { button.disabled = true; });
+        try {
+            if (typeof unsafeWindow.api !== 'function') {
+                throw new Error('Fortnite.gg locker API is unavailable on this page.');
+            }
+            var pageFetch = unsafeWindow.fetch.bind(unsafeWindow);
+            var lockerUrl = backupLockerUrl(lockerId);
+            var currentResponse = await pageFetch(lockerUrl, { credentials: 'include', cache: 'no-store' });
+            if (!currentResponse.ok) throw new Error('Could not read the current locker (HTTP ' + currentResponse.status + ').');
+            var currentIds = parseLockerItems(await currentResponse.text());
+            if (!validBackupItemIds(backup.itemIds) || !validBackupItemIds(currentIds)) {
+                throw new Error(t('backupsInvalid'));
+            }
+            if (sameIdOrder(currentIds, backup.itemIds)) {
+                toast(t('backupsSame'), 'ok');
+                return;
+            }
+
+            toast(t('backupsRestoreStarted'), 'ok');
+            if (currentIds.length) {
+                var deleteResponse = await unsafeWindow.api('/locker', {
+                    method: 'POST',
+                    body: 'delete=' + encodeURIComponent(currentIds.join(','))
+                });
+                if (!deleteResponse || !deleteResponse.ok) {
+                    throw new Error('Fortnite.gg rejected locker clearing' +
+                        (deleteResponse ? ' (HTTP ' + deleteResponse.status + ').' : '.'));
+                }
+            }
+            var batchSize = 500;
+            for (var start = 0; start < backup.itemIds.length; start += batchSize) {
+                var ids = backup.itemIds.slice(start, start + batchSize);
+                var addResponse = await unsafeWindow.api('/locker', {
+                    method: 'POST',
+                    body: 'add=' + encodeURIComponent(ids.join(','))
+                });
+                if (!addResponse || !addResponse.ok) {
+                    throw new Error('Fortnite.gg rejected restore batch ' +
+                        (Math.floor(start / batchSize) + 1) +
+                        (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
+                }
+            }
+            var verifyResponse = await pageFetch(lockerUrl, {
+                credentials: 'include',
+                cache: 'no-store'
+            });
+            if (!verifyResponse.ok) throw new Error('Could not verify the restored locker (HTTP ' + verifyResponse.status + ').');
+            var restoredIds = parseLockerItems(await verifyResponse.text());
+            if (!sameIdOrder(restoredIds, backup.itemIds)) {
+                throw new Error('Fortnite.gg did not confirm the exact contents and order of this backup.');
+            }
+            toast(t('backupsRestored'), 'ok');
+            window.setTimeout(function() { unsafeWindow.location.replace(lockerUrl); }, 700);
+        } finally {
+            backupsWorking = false;
+            controls.forEach(function(button) { button.disabled = false; });
+        }
+    }
+
+    function handleLockerBackupAction(backupId, action) {
+        if (backupsWorking) return;
+        var lockerId = currentBackupLockerId();
+        if (!lockerId) return;
+        var backups;
+        try {
+            backups = readLockerBackups(lockerId);
+        } catch(error) {
+            toast(t('backupsStorageError'), 'err');
+            console.error('[EnhancedFNGG] Could not read locker backups.', error);
+            return;
+        }
+        var index = backups.findIndex(function(entry) { return entry.id === backupId; });
+        if (index < 0) return;
+        var backup = backups[index];
+        if (action === 'restore') {
+            var confirmText = t('backupsRestoreConfirm')
+                .replace('{name}', backup.name)
+                .replace('{n}', String(backup.itemIds.length));
+            if (!window.confirm(confirmText)) return;
+            restoreLockerBackup(lockerId, backup).catch(function(error) {
+                toast(error.message || t('backupsStorageError'), 'err');
+                console.error('[EnhancedFNGG] Locker backup restore failed.', error);
+            });
+            return;
+        }
+        if (action === 'delete') {
+            if (!window.confirm(t('backupsDeleteConfirm').replace('{name}', backup.name))) return;
+            backups.splice(index, 1);
+            try {
+                writeLockerBackups(lockerId, backups);
+                renderLockerBackups();
+                toast(t('backupsDeleted'), 'ok');
+            } catch(error) {
+                toast(t('backupsStorageError'), 'err');
+                console.error('[EnhancedFNGG] Could not delete locker backup.', error);
+            }
+            return;
+        }
+        if (action === 'rename') {
+            var name = window.prompt(t('backupsRenamePrompt'), backup.name);
+            if (name === null) return;
+            name = name.trim().slice(0, 64);
+            if (!name) return;
+            backup.name = name;
+            try {
+                writeLockerBackups(lockerId, backups);
+                renderLockerBackups();
+                toast(t('backupsRenamed'), 'ok');
+            } catch(error) {
+                toast(t('backupsStorageError'), 'err');
+                console.error('[EnhancedFNGG] Could not rename locker backup.', error);
+            }
+        }
+    }
+
+    function toggleBackups(open) {
+        var panel = $('fngg-backups');
+        var tab = $('fngg-btab');
+        if (!panel) return;
+        if (panelMinimized()) open = false;
+        if (open && $('fngg-stats') && $('fngg-stats').classList.contains('show')) toggleStats(false);
+        if (open && $('fngg-presets') && $('fngg-presets').classList.contains('show')) togglePresets(false);
+        panel.classList.toggle('show', open);
+        saveSetting('backupsOpen', open);
+        if (tab) tab.style.display = (!panelMinimized() && currentBackupLockerId()) ? '' : 'none';
+        syncLeftTabs();
+        if (open) renderLockerBackups();
     }
 
     async function loadAccountStats() {
@@ -4985,6 +5364,24 @@
             document.body.appendChild(stab);
             if (getSettings().panelMin) {stab.style.display = 'none';}
             stab.onclick = function() { toggleStats(!sp.classList.contains('show')); };
+
+            var backupPanel = document.createElement('div');
+            backupPanel.id = 'fngg-backups';
+            backupPanel.innerHTML = '<div class="fngg-hdr"><div class="fngg-brand"><span>' + t('backupsTitle') +
+                '</span></div></div><div class="body"><div class="isec"><p class="bdesc">' + t('backupsDesc') +
+                '</p><button class="fngg-hbtn bsave" id="fngg-backup-save">' + t('backupsSaveBtn') +
+                '</button><div id="fngg-backup-list"></div></div></div>';
+            document.body.appendChild(backupPanel);
+            var backupTab = document.createElement('div');
+            backupTab.id = 'fngg-btab';
+            backupTab.textContent = '⟲';
+            backupTab.title = t('backupsTitle');
+            backupTab.style.display = currentBackupLockerId() ? '' : 'none';
+            if (getSettings().panelMin) backupTab.style.display = 'none';
+            document.body.appendChild(backupTab);
+            backupTab.onclick = function() { toggleBackups(!backupPanel.classList.contains('show')); };
+            backupPanel.querySelector('#fngg-backup-save').onclick = saveLockerBackup;
+            renderLockerBackups();
         }
 
         if (!IS_MOBILE) {
@@ -5125,7 +5522,7 @@
             tab.innerHTML = '‹';
         }
 
-        var statsWasOpen = false, debugWasOpen = false, presetsWasOpen = false;
+        var statsWasOpen = false, debugWasOpen = false, presetsWasOpen = false, backupsWasOpen = false;
         function togglePanel() {
             var isMin = p.classList.toggle('min');
             tab.classList.toggle('open', !isMin);
@@ -5136,19 +5533,24 @@
                 statsWasOpen = !!($('fngg-stats') && $('fngg-stats').classList.contains('show'));
                 debugWasOpen = !!(dp && dp.classList.contains('show'));
                 presetsWasOpen = !!($('fngg-presets') && $('fngg-presets').classList.contains('show'));
+                backupsWasOpen = !!($('fngg-backups') && $('fngg-backups').classList.contains('show'));
                 if ($('fngg-stats')) {$('fngg-stats').classList.remove('show');}
                 if (dp) {dp.classList.remove('show');}
                 if (dtab) { dtab.style.display = 'none'; dtab.classList.remove('open'); }
                 if ($('fngg-stab')) { $('fngg-stab').style.display = 'none'; $('fngg-stab').classList.remove('open'); }
                 if ($('fngg-presets')) {$('fngg-presets').classList.remove('show');}
                 if ($('fngg-ptab')) { $('fngg-ptab').style.display = 'none'; $('fngg-ptab').classList.remove('open'); }
+                if ($('fngg-backups')) {$('fngg-backups').classList.remove('show');}
+                if ($('fngg-btab')) { $('fngg-btab').style.display = 'none'; $('fngg-btab').classList.remove('open'); }
             } else {
                 if (dtab) {dtab.style.display = '';}
                 if ($('fngg-stab')) {$('fngg-stab').style.display = '';}
                 if ($('fngg-ptab')) {$('fngg-ptab').style.display = '';}
+                if ($('fngg-btab') && currentBackupLockerId()) {$('fngg-btab').style.display = '';}
                 if (debugWasOpen) {toggleDebug(true);}
                 if (statsWasOpen && session) {toggleStats(true);}
                 if (presetsWasOpen) {togglePresets(true);}
+                if (backupsWasOpen) {toggleBackups(true);}
             }
         }
 
@@ -5275,6 +5677,7 @@
                     setTimeout(function() { if (getSettings().presetsOpen && presetsEligible()) {togglePresets(true);} }, 900);
                 }
             }
+            if (sset.backupsOpen && currentBackupLockerId()) {toggleBackups(true);}
         }
 
         if (IS_LOCKER && !IS_MOBILE) {initSession().then(function() { restoreSidePanel(); bgCheck(); scheduleBgCheck(); });}
@@ -5301,7 +5704,7 @@
         }, AUTO_LOGOUT_DELAY);
 
         if (IS_RTL) {
-            ['fngg-panel','infomodal','setmodal','smodal','fngg-stats','fngg-debug','fngg-toast','fngg-presets','fngg-stab','fngg-dtab','fngg-ptab','fngg-onb'].forEach(function(id){ var e = $(id); if (e) {e.setAttribute('dir','rtl');} });
+            ['fngg-panel','infomodal','setmodal','smodal','fngg-stats','fngg-debug','fngg-toast','fngg-presets','fngg-backups','fngg-stab','fngg-dtab','fngg-ptab','fngg-btab','fngg-onb'].forEach(function(id){ var e = $(id); if (e) {e.setAttribute('dir','rtl');} });
         }
     }
 
@@ -5424,6 +5827,18 @@
         toast(t('loggedOut'), 'ok');
     }
 
+    function cosmeticReleaseOrder(item) {
+        var introduction = item && item.introduction;
+        if (!introduction) return null;
+        var chapterMatch = String(introduction.chapter || '').match(/\d+/);
+        var chapter = chapterMatch ? Number(chapterMatch[0]) : NaN;
+        var seasonText = String(introduction.season || '').toUpperCase();
+        var seasonMatch = seasonText.match(/\d+/);
+        var season = seasonText.indexOf('X') !== -1 ? 10 : (seasonMatch ? Number(seasonMatch[0]) : NaN);
+        if (!Number.isInteger(chapter) || !Number.isInteger(season) || chapter < 1 || season < 1) return null;
+        return chapter * 100 + season;
+    }
+
     async function loadCosmetics(silent) {
         if (cosmeticsData) {return cosmeticsData;}
 
@@ -5470,6 +5885,8 @@
                         type: normalizeType(item.type ? item.type.value : null) || eps[i][1] || 'unknown',
                         rarity: rar,
                         series: ser,
+                        set: item.set && item.set.value ? item.set.value : null,
+                        releaseOrder: cosmeticReleaseOrder(item),
                         builtInEmoteIds: Array.isArray(item.builtInEmoteIds)
                             ? item.builtInEmoteIds.filter(function(emoteId) { return typeof emoteId === 'string'; })
                             : []
@@ -5617,6 +6034,9 @@
             items = items.concat(processItemsFromProfile(ai, fngg, cdb, seen, skipped, unmappedItems, prefixStats));
             items = items.concat(processItemsFromProfile(ci, fngg, cdb, seen, skipped, unmappedItems, prefixStats));
             items = applyImportFilter(items);
+            items.forEach(function(item, index) {
+                if (!Number.isFinite(item.sourceOrder)) item.sourceOrder = index;
+            });
 
             var existingIds = [];
             var existingSet = {};
@@ -5633,23 +6053,33 @@
                 }
             } catch(e) {}
             var hasExisting = existingIds.length > 0;
+            var existingOrder = Object.create(null);
+            existingIds.forEach(function(id, index) { existingOrder[id] = index; });
             var targetSet = new Set(existingIds);
             items.forEach(function(item) { targetSet.add(String(item.fid)); });
             var bundleCatalog = await fetchFnggBundles();
-            var completedBundles = findCompletedBundles(bundleCatalog, fngg, targetSet);
-            completedBundles.forEach(function(bundle) {
-                items.push({
-                    fid: bundle.id,
-                    name: bundle.name,
-                    type: 'bundle',
-                    rarity: 'common',
-                    series: null,
-                    acquiredAt: null,
-                    sourceOrder: -1
-                });
+            var bundleCandidates = findCompletedBundles(bundleCatalog, fngg, targetSet, items, existingOrder);
+            var completedBundleCount = 0;
+            bundleCandidates.forEach(function(bundle) {
+                if (!bundle.alreadyInLocker) completedBundleCount++;
+                if (!items.some(function(item) { return String(item.fid) === String(bundle.id); })) {
+                    items.push({
+                        fid: bundle.id,
+                        name: bundle.name,
+                        backendId: bundle.name,
+                        type: 'bundle',
+                        rarity: 'common',
+                        series: null,
+                        acquiredAt: bundle.acquiredAt,
+                        sortAt: bundle.sortAt,
+                        sourceOrder: bundle.sourceOrder,
+                        anchorId: bundle.anchorId,
+                        bundleComponents: bundle.components
+                    });
+                }
                 targetSet.add(String(bundle.id));
             });
-            var completedBundleCount = completedBundles.length;
+            anchorPetQuestRewards(items);
 
             if (!items.length && existingIds.length) {
                 existingIds.forEach(function(existingId) {
@@ -5664,7 +6094,7 @@
                 });
             }
             items.forEach(function(item, index) {
-                if (!Number.isFinite(item.sourceOrder)) item.sourceOrder = index;
+                if (!Number.isFinite(item.sourceOrder) && item.type !== 'bundle') item.sourceOrder = index;
             });
             if (!items.length) { working = false; setStatus(t('tryAgain')); updateUI(); toast(t('noItems'), 'err'); return; }
 
@@ -5765,8 +6195,6 @@
             setStatus(t('building'));
             var importedById = Object.create(null);
             items.forEach(function(item) { importedById[String(item.fid)] = item; });
-            var existingOrder = Object.create(null);
-            existingIds.forEach(function(id, index) { existingOrder[id] = index; });
             var idSet = Object.create(null);
             var ids = [];
             existingIds.concat(items.map(function(item) { return String(item.fid); })).forEach(function(id) {
@@ -5778,19 +6206,33 @@
             ids.sort(function(a, b) {
                 var itemA = importedById[a];
                 var itemB = importedById[b];
-                var datedA = itemA && Number.isFinite(itemA.acquiredAt);
-                var datedB = itemB && Number.isFinite(itemB.acquiredAt);
+                var dateA = itemA && Number.isFinite(itemA.acquiredAt)
+                    ? itemA.acquiredAt
+                    : (itemA && Number.isFinite(itemA.sortAt) ? itemA.sortAt : null);
+                var dateB = itemB && Number.isFinite(itemB.acquiredAt)
+                    ? itemB.acquiredAt
+                    : (itemB && Number.isFinite(itemB.sortAt) ? itemB.sortAt : null);
+                var datedA = dateA !== null;
+                var datedB = dateB !== null;
                 var orderedA = itemA && Number.isFinite(itemA.sourceOrder);
                 var orderedB = itemB && Number.isFinite(itemB.sourceOrder);
                 var groupA = datedA ? 0 : (orderedA ? 1 : 2);
                 var groupB = datedB ? 0 : (orderedB ? 1 : 2);
                 if (groupA !== groupB) {return groupA - groupB;}
-                if (groupA === 0 && itemA.acquiredAt !== itemB.acquiredAt) {
-                    return itemB.acquiredAt - itemA.acquiredAt;
+                if (groupA === 0 && dateA !== dateB) return dateB - dateA;
+                if (
+                    itemA && itemB && itemA.petReward && itemB.petReward &&
+                    itemA.petParentId && itemA.petParentId === itemB.petParentId &&
+                    Number.isFinite(itemA.releaseOrder) && Number.isFinite(itemB.releaseOrder) &&
+                    itemA.releaseOrder !== itemB.releaseOrder
+                ) {
+                    return itemB.releaseOrder - itemA.releaseOrder;
                 }
                 if (groupA === 1 && itemA.sourceOrder !== itemB.sourceOrder) {
                     return itemB.sourceOrder - itemA.sourceOrder;
                 }
+                if (itemA && itemA.anchorId === String(b)) return 1;
+                if (itemB && itemB.anchorId === String(a)) return -1;
                 if (groupA === 2 && existingOrder[a] !== undefined && existingOrder[b] !== undefined) {
                     return existingOrder[a] - existingOrder[b];
                 }
@@ -5889,6 +6331,29 @@
         if (LANG === 'ru') {
             I18N.ru = I18N.ru || {};
             I18N.ru.infoWhat = 'Импортирует шкафчик Fortnite на Fortnite.gg, сохраняет уже добавленные предметы и упорядочивает предметы с известной датой получения от старых к новым.';
+            Object.assign(I18N.ru, {
+                backupsTitle: 'Резервные копии шкафчика',
+                backupsDesc: 'Локальные копии этого шкафчика. Восстановление заменит его текущее содержимое.',
+                backupsNamePrompt: 'Название копии…',
+                backupsSaveBtn: 'Сохранить текущий шкафчик',
+                backupsEmpty: 'Сохранённых копий пока нет.',
+                backupsCount: '{n} предметов',
+                backupsRestore: 'Восстановить',
+                backupsRename: 'Переименовать',
+                backupsDelete: 'Удалить',
+                backupsRestoreConfirm: 'Заменить текущий шкафчик копией «{name}», содержащей {n} предметов?',
+                backupsDeleteConfirm: 'Удалить копию «{name}»?',
+                backupsRenamePrompt: 'Название копии:',
+                backupsSaved: 'Копия «{name}» сохранена.',
+                backupsRestored: 'Резервная копия восстановлена.',
+                backupsRenamed: 'Название копии изменено.',
+                backupsDeleted: 'Резервная копия удалена.',
+                backupsNoLocker: 'Не удалось определить ID шкафчика. Откройте страницу шкафчика и попробуйте снова.',
+                backupsInvalid: 'В текущем шкафчике есть некорректные ID предметов; копия не сохранена.',
+                backupsStorageError: 'Не удалось прочитать или сохранить локальные копии. Проверьте хранилище браузера.',
+                backupsRestoreStarted: 'Восстановление копии…',
+                backupsSame: 'Эта копия уже совпадает с текущим шкафчиком.'
+            });
         }
         var chunkedImportError = null;
         var savedChunkedImport = GM_getValue(CHUNKED_IMPORT_KEY, null);

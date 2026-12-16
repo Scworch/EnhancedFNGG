@@ -12,9 +12,11 @@ Allow the requested Tampermonkey grants and host access; the locker importer nee
 
 ## Import behavior
 
-Locker imports retain items already present on Fortnite.gg, re-sort them when Epic profile data is available, and include mapped built-in emotes. Newly imported items with Epic acquisition timestamps are ordered newest first; items without timestamps follow in reverse Epic profile order, placing the oldest items at the end. The importer loads Fortnite.gg's bundle catalog and marks a bundle whenever every mapped component is in the resulting locker.
+Locker imports retain items already present on Fortnite.gg, re-sort them when Epic profile data is available, and include mapped built-in emotes. Newly imported items with Epic acquisition timestamps are ordered newest first; items without timestamps follow in reverse Epic profile order, placing the oldest items at the end. Completed bundles are positioned by their acquisition timestamp when available, or anchored near their components when it is not. Pet quest rewards are anchored beside their pet carrier and ordered by release season.
 
 When the compressed import would exceed a safe URL length, the script imports a URL-safe first part, then uses Fortnite.gg's supported locker-add POST for the missing IDs in order. It saves the continuation before navigating, can resume after an interrupted POST, and verifies the complete locker contents and order before finishing.
+
+On desktop locker pages, the left-side backup tab can save named snapshots of the current ordered locker. Snapshots are stored locally in Tampermonkey storage and isolated by locker ID. Each entry shows its saved date and item count; it can be renamed, deleted, or restored. Restore asks for confirmation, replaces the current contents in batches, then verifies the exact item list and order before refreshing the page.
 
 Shop prices are read from the current, non-struck price text. Existing implausible prices are excluded from totals; the importer repairs them only when it can safely separate a concatenated current price from the listed original price, or when the offer's current price is visible again.
 
