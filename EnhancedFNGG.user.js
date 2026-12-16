@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.0
+// @version      0.13.1
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -4991,6 +4991,15 @@
                 var d = null;
                 try { d = JSON.parse(GM_getValue('debugData', 'null')); } catch(e) {}
                 var txt = (d && d.report) ? d.report : t('debugNoImport');
+                try {
+                    var importError = JSON.parse(GM_getValue('lastImportError', 'null'));
+                    if (importError && importError.message) {
+                        txt += '\n\n--- LAST IMPORT ERROR ---\n' +
+                            (importError.at || '') + '\n' +
+                            importError.message +
+                            (importError.stack ? '\n' + importError.stack : '');
+                    }
+                } catch(error) {}
                 navigator.clipboard.writeText(txt).then(function() {
                     toast(t('reportCopied'), 'ok');
                 }, function() { toast(t('couldntCopy'), 'err'); });
@@ -5409,6 +5418,18 @@
                 }
             });
 
+            if (!items.length && existingIds.length) {
+                existingIds.forEach(function(existingId) {
+                    items.push({
+                        fid: Number(existingId),
+                        name: 'Предмет ' + existingId,
+                        type: 'unknown',
+                        rarity: 'common',
+                        series: null,
+                        acquiredAt: null
+                    });
+                });
+            }
             if (!items.length) { working = false; setStatus(t('tryAgain')); updateUI(); toast(t('noItems'), 'err'); return; }
 
             var grouped = { quest: 0, vehicle: 0, system: 0 };
@@ -5594,7 +5615,23 @@
                 updateTour('tour3');
             }
         } catch(e) {
-            var msg = (e && typeof e === 'string') ? e : t('importFailed');
+            var detail = e && typeof e === 'object' && e.message
+                ? e.message
+                : (typeof e === 'string' ? e : '');
+            if (detail) {
+                GM_setValue('lastImportError', JSON.stringify({
+                    at: new Date().toISOString(),
+                    message: detail,
+                    stack: e && e.stack ? e.stack : ''
+                }));
+            } else {
+                GM_setValue('lastImportError', JSON.stringify({
+                    at: new Date().toISOString(),
+                    message: t('importFailed')
+                }));
+            }
+            console.error('[FNGG Locker Importer] Import failed.', e);
+            var msg = detail || t('importFailed');
             working = false; setStatus(t('tryAgain')); updateUI();
             toast(msg, 'err');
         }
