@@ -5,7 +5,7 @@ Tampermonkey userscript with locker tracking and Epic locker import on Fortnite.
 ## Install
 
 1. Install Tampermonkey in your browser.
-2. Open [`EnhancedFNGG.user.js`](https://raw.githubusercontent.com/Scworch/EnhancedFNGG/main/EnhancedFNGG.user.js).
+2. Open [`EnhancedFNGG.user.js`](https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js).
 3. Confirm the installation in Tampermonkey.
 
 Allow the requested Tampermonkey grants and host access; the locker importer needs these to authenticate with Epic and load cosmetic metadata. The script declares GitHub `@updateURL` and `@downloadURL` metadata for automatic updates.
