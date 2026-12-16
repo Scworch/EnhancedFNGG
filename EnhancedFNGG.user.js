@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.1
+// @version      0.13.2
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
