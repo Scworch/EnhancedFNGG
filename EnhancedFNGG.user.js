@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.13
+// @version      0.13.14
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3172,7 +3172,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.13';
+    var VERSION = '0.13.14';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3614,15 +3614,11 @@
         }
     }
 
-    function verifyLockerPrefix(actualIds, expectedIds, minimumLength) {
-        if (
-            !Array.isArray(actualIds) ||
-            actualIds.length < minimumLength ||
-            actualIds.length > expectedIds.length ||
-            actualIds.some(function(id, index) { return String(id) !== String(expectedIds[index]); })
-        ) {
-            throw new Error('Список шкафчика не совпал с уже обработанной частью импорта. Проверьте его перед повтором.');
-        }
+    function isExpectedLockerPrefix(actualIds, expectedIds, minimumLength) {
+        return Array.isArray(actualIds) &&
+            actualIds.length >= minimumLength &&
+            actualIds.length <= expectedIds.length &&
+            !actualIds.some(function(id, index) { return String(id) !== String(expectedIds[index]); });
     }
 
     function verifyImportedLocker(html, expectedIds) {
@@ -3653,27 +3649,72 @@
 
             var expectedIds = state.expectedIds;
             var firstCount = state.firstCount;
-            var currentIds = unsafeWindow.LockerItems;
-            verifyLockerPrefix(currentIds, expectedIds, firstCount);
-
-            var currentSet = Object.create(null);
-            currentIds.forEach(function(id) { currentSet[String(id)] = true; });
-            var missingIds = expectedIds.filter(function(id) { return !currentSet[String(id)]; });
-            if (missingIds.length) {
+            var pageFetch = unsafeWindow.fetch.bind(unsafeWindow);
+            var currentResponse = await pageFetch(state.lockerUrl, {
+                method: 'GET',
+                credentials: 'include',
+                cache: 'no-store'
+            });
+            if (!currentResponse.ok) {
+                throw new Error('Не удалось перечитать шкафчик перед продолжением (HTTP ' + currentResponse.status + ').');
+            }
+            var currentIds = parseLockerItems(await currentResponse.text());
+            if (!isExpectedLockerPrefix(currentIds, expectedIds, firstCount)) {
+                var expectedSet = Object.create(null);
+                expectedIds.forEach(function(id) { expectedSet[String(id)] = true; });
+                var canRebuild = Array.isArray(currentIds) &&
+                    currentIds.length <= expectedIds.length &&
+                    currentIds.every(function(id) { return expectedSet[String(id)]; });
+                if (!canRebuild) {
+                    var mismatchError = new Error(
+                        'Текущий шкафчик не соответствует сохранённому импорту. Продолжение отменено без изменений; запустите импорт заново.'
+                    );
+                    mismatchError.discardContinuation = true;
+                    throw mismatchError;
+                }
                 if (typeof unsafeWindow.api !== 'function') {
                     throw new Error('На странице недоступен API добавления предметов Fortnite.gg.');
                 }
-                var addResponse = await unsafeWindow.api('/locker', {
-                    method: 'POST',
-                    body: 'add=' + missingIds.join(',')
-                });
-                if (!addResponse || !addResponse.ok) {
-                    throw new Error('Fortnite.gg отклонил добавление второй части импорта' +
-                        (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
+                if (currentIds.length) {
+                    var deleteResponse = await unsafeWindow.api('/locker', {
+                        method: 'POST',
+                        body: 'delete=' + encodeURIComponent(currentIds.join(','))
+                    });
+                    if (!deleteResponse || !deleteResponse.ok) {
+                        throw new Error('Fortnite.gg отклонил очистку частичного импорта' +
+                            (deleteResponse ? ' (HTTP ' + deleteResponse.status + ').' : '.'));
+                    }
+                }
+                for (var start = 0; start < expectedIds.length; start += 500) {
+                    var batch = expectedIds.slice(start, start + 500);
+                    var rebuildResponse = await unsafeWindow.api('/locker', {
+                        method: 'POST',
+                        body: 'add=' + encodeURIComponent(batch.join(','))
+                    });
+                    if (!rebuildResponse || !rebuildResponse.ok) {
+                        throw new Error('Fortnite.gg отклонил восстановление импорта' +
+                            (rebuildResponse ? ' (HTTP ' + rebuildResponse.status + ').' : '.'));
+                    }
+                }
+            } else {
+                var currentSet = Object.create(null);
+                currentIds.forEach(function(id) { currentSet[String(id)] = true; });
+                var missingIds = expectedIds.filter(function(id) { return !currentSet[String(id)]; });
+                if (missingIds.length) {
+                    if (typeof unsafeWindow.api !== 'function') {
+                        throw new Error('На странице недоступен API добавления предметов Fortnite.gg.');
+                    }
+                    var addResponse = await unsafeWindow.api('/locker', {
+                        method: 'POST',
+                        body: 'add=' + missingIds.join(',')
+                    });
+                    if (!addResponse || !addResponse.ok) {
+                        throw new Error('Fortnite.gg отклонил добавление второй части импорта' +
+                            (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
+                    }
                 }
             }
 
-            var pageFetch = unsafeWindow.fetch.bind(unsafeWindow);
             var verifyResponse = await pageFetch(state.lockerUrl, {
                 method: 'GET',
                 credentials: 'include',
@@ -3694,10 +3735,13 @@
             var message = error && error.message
                 ? error.message
                 : 'Не удалось завершить большой импорт. Проверьте шкафчик перед повтором.';
-            if (state && typeof state === 'object') {
+            var discardContinuation = !!(error && error.discardContinuation);
+            if (state && typeof state === 'object' && !discardContinuation) {
                 state.status = 'failed';
                 state.error = message;
                 await GM_setValue(CHUNKED_IMPORT_KEY, JSON.stringify(state));
+            } else if (discardContinuation) {
+                await GM_deleteValue(CHUNKED_IMPORT_KEY);
             }
             await GM_setValue('lastImportError', JSON.stringify({
                 at: new Date().toISOString(),
@@ -4032,6 +4076,10 @@
                 .map(function(entry) { return entry.sourceOrder; })
                 .filter(Number.isFinite)
                 .sort(function(a, b) { return a - b; });
+            var releaseOrders = related
+                .map(function(entry) { return entry.item && entry.item.releaseOrder; })
+                .filter(Number.isFinite)
+                .sort(function(a, b) { return a - b; });
             var existingBundle = itemsById[lockerBundleId];
             var explicitDate = existingBundle && Number.isFinite(existingBundle.acquiredAt)
                 ? existingBundle.acquiredAt
@@ -4071,6 +4119,9 @@
                 acquiredAt: acquiredAt,
                 sortAt: sortAt,
                 sourceOrder: anchor && Number.isFinite(anchor.sourceOrder) ? anchor.sourceOrder : null,
+                releaseOrder: anchor && anchor.item && Number.isFinite(anchor.item.releaseOrder)
+                    ? anchor.item.releaseOrder
+                    : (releaseOrders.length ? releaseOrders[Math.floor(releaseOrders.length / 2)] : null),
                 anchorId: anchor ? anchor.id : null
             });
         });
@@ -4102,7 +4153,9 @@
             if (!Number.isFinite(item.acquiredAt) && Number.isFinite(parent.sourceOrder)) {
                 item.sourceOrder = parent.sourceOrder;
             }
-            item.petParentId = parent.backendId;
+            if (!Number.isFinite(item.releaseOrder) && Number.isFinite(parent.releaseOrder)) {
+                item.releaseOrder = parent.releaseOrder;
+            }
         });
     }
 
@@ -4140,7 +4193,7 @@
         #fngg-backups .fngg-hdr{border-radius:0 16px 0 0}
         #fngg-backups .body{padding:12px}
         .bdesc{font-size:12px;color:#aaa;line-height:1.45;margin:0 0 10px}
-        .bsave{width:100%;height:36px;margin:0 0 12px;color:#f0db4f;font-weight:700}
+        .fngg-hbtn.bsave{display:block;box-sizing:border-box;width:100%;height:40px;margin:0 0 12px;padding:0 12px;white-space:nowrap;color:#f0db4f;font-size:12px;font-weight:700}
         .brow{padding:10px;margin-bottom:8px;background:linear-gradient(135deg,rgba(255,255,255,.055),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.1);border-radius:10px}
         .browtop{display:flex;align-items:center;gap:8px}
         .bmark{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:7px;background:rgba(240,219,79,.12);color:#f0db4f;font-size:12px}
@@ -6220,28 +6273,25 @@
                 var datedB = dateB !== null;
                 var orderedA = itemA && Number.isFinite(itemA.sourceOrder);
                 var orderedB = itemB && Number.isFinite(itemB.sourceOrder);
-                var groupA = datedA ? 0 : (orderedA ? 1 : 2);
-                var groupB = datedB ? 0 : (orderedB ? 1 : 2);
+                var releasedA = itemA && Number.isFinite(itemA.releaseOrder);
+                var releasedB = itemB && Number.isFinite(itemB.releaseOrder);
+                var groupA = datedA ? 0 : (releasedA ? 1 : (orderedA ? 2 : 3));
+                var groupB = datedB ? 0 : (releasedB ? 1 : (orderedB ? 2 : 3));
                 if (groupA !== groupB) {return groupA - groupB;}
                 if (groupA === 0 && dateA !== dateB) return dateB - dateA;
-                if (
-                    itemA && itemB && itemA.petReward && itemB.petReward &&
-                    itemA.petParentId && itemA.petParentId === itemB.petParentId &&
-                    Number.isFinite(itemA.releaseOrder) && Number.isFinite(itemB.releaseOrder) &&
-                    itemA.releaseOrder !== itemB.releaseOrder
-                ) {
-                    return itemB.releaseOrder - itemA.releaseOrder;
-                }
-                if (groupA === 1 && itemA.sourceOrder !== itemB.sourceOrder) {
-                    return itemB.sourceOrder - itemA.sourceOrder;
-                }
                 if (itemA && itemA.anchorId === String(b)) return 1;
                 if (itemB && itemB.anchorId === String(a)) return -1;
-                if (groupA === 2 && existingOrder[a] !== undefined && existingOrder[b] !== undefined) {
+                if (groupA === 1 && itemA.releaseOrder !== itemB.releaseOrder) {
+                    return itemB.releaseOrder - itemA.releaseOrder;
+                }
+                if ((groupA === 1 || groupA === 2) && itemA.sourceOrder !== itemB.sourceOrder) {
+                    return itemB.sourceOrder - itemA.sourceOrder;
+                }
+                if (groupA === 3 && existingOrder[a] !== undefined && existingOrder[b] !== undefined) {
                     return existingOrder[a] - existingOrder[b];
                 }
-                if (groupA === 2 && existingOrder[a] !== undefined) return -1;
-                if (groupA === 2 && existingOrder[b] !== undefined) return 1;
+                if (groupA === 3 && existingOrder[a] !== undefined) return -1;
+                if (groupA === 3 && existingOrder[b] !== undefined) return 1;
                 return Number(a) - Number(b);
             });
             ids = ids.map(Number);
