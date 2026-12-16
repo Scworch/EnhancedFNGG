@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.4
+// @version      0.13.5
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3493,6 +3493,36 @@
         return r;
     }
 
+    async function fetchFnggBundles() {
+        var ctrl = unsafeWindow.AbortController ? new unsafeWindow.AbortController() : null;
+        var pageFetch = unsafeWindow.fetch.bind(unsafeWindow);
+        var timer = ctrl ? unsafeWindow.setTimeout(function() { ctrl.abort(); }, REQUEST_TIMEOUT) : null;
+        try {
+            var response = await pageFetch('/api/bundles.json', {
+                method: 'GET',
+                credentials: 'include',
+                cache: 'no-cache',
+                headers: { 'Accept': 'application/json' },
+                signal: ctrl ? ctrl.signal : undefined
+            });
+            if (!response.ok) {
+                throw new Error('Не удалось загрузить составы наборов Fortnite.gg (HTTP ' + response.status + ').');
+            }
+            var bundles = await response.json();
+            if (!bundles || typeof bundles !== 'object' || Array.isArray(bundles)) {
+                throw new Error('Fortnite.gg вернул некорректный список наборов.');
+            }
+            return bundles;
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                throw new Error('Истекло время ожидания списка наборов Fortnite.gg.');
+            }
+            throw error;
+        } finally {
+            if (timer) {unsafeWindow.clearTimeout(timer);}
+        }
+    }
+
     // Short reason shown next to "fortnite.gg not reachable" so users can tell
     // a timeout or blocked connection apart from a server error when reporting it
     function fnggErrorDetail(r) {
@@ -3776,20 +3806,32 @@
         return result;
     }
 
-    function trackedBundlesForLocker(lockerId) {
-        var storageKey = 'enhanced-fngg:data:v1:' + encodeURIComponent('id:' + lockerId);
-        try {
-            var raw = localStorage.getItem(storageKey);
-            if (!raw) {return [];}
-            var data = JSON.parse(raw);
-            if (!data || data.version !== 1 || !data.entries || typeof data.entries !== 'object') {return [];}
-            return Object.keys(data.entries).map(function(id) { return data.entries[id]; }).filter(function(entry) {
-                return entry && entry.kind === 'bundle' && Array.isArray(entry.components) && entry.components.length > 0;
+    function findCompletedBundles(bundleCatalog, fngg, targetSet) {
+        var completed = [];
+        Object.keys(bundleCatalog).forEach(function(backendId) {
+            var bundle = bundleCatalog[backendId];
+            var bundleId = fngg[backendId.toLowerCase()];
+            if (!bundleId || isNaN(bundleId) || !bundle || !Array.isArray(bundle.items) || !bundle.items.length) return;
+
+            var componentIds = bundle.items.map(function(itemBackendId) {
+                return fngg[String(itemBackendId).toLowerCase()];
             });
-        } catch (error) {
-            console.warn('[Enhanced Fortnite.gg] Could not read tracked bundle metadata.', error);
-            return [];
-        }
+            if (componentIds.some(function(id) { return !id || isNaN(id); })) return;
+
+            componentIds = [...new Set(componentIds.map(String))];
+            var lockerBundleId = String(bundleId);
+            if (
+                !targetSet.has(lockerBundleId) &&
+                componentIds.every(function(componentId) { return targetSet.has(componentId); })
+            ) {
+                completed.push({
+                    id: Number(bundleId),
+                    name: backendId,
+                    components: componentIds
+                });
+            }
+        });
+        return completed;
     }
 
     GM_addStyle(`
@@ -5395,28 +5437,21 @@
             var hasExisting = existingIds.length > 0;
             var targetSet = new Set(existingIds);
             items.forEach(function(item) { targetSet.add(String(item.fid)); });
-            var trackedBundles = trackedBundlesForLocker(fnggId);
-            var completedBundles = 0;
-            trackedBundles.forEach(function(bundle) {
-                var bundleId = String(bundle.id || '');
-                var components = bundle.components.map(String);
-                if (
-                    /^\d+$/.test(bundleId) &&
-                    !targetSet.has(bundleId) &&
-                    components.every(function(componentId) { return targetSet.has(componentId); })
-                ) {
-                    items.push({
-                        fid: Number(bundleId),
-                        name: bundle.name || ('Bundle ' + bundleId),
-                        type: 'bundle',
-                        rarity: 'common',
-                        series: null,
-                        acquiredAt: null
-                    });
-                    targetSet.add(bundleId);
-                    completedBundles++;
-                }
+            var bundleCatalog = await fetchFnggBundles();
+            var completedBundles = findCompletedBundles(bundleCatalog, fngg, targetSet);
+            completedBundles.forEach(function(bundle) {
+                items.push({
+                    fid: bundle.id,
+                    name: bundle.name,
+                    type: 'bundle',
+                    rarity: 'common',
+                    series: null,
+                    acquiredAt: null,
+                    sourceOrder: -1
+                });
+                targetSet.add(String(bundle.id));
             });
+            var completedBundleCount = completedBundles.length;
 
             if (!items.length && existingIds.length) {
                 existingIds.forEach(function(existingId) {
@@ -5430,7 +5465,9 @@
                     });
                 });
             }
-            items.forEach(function(item, index) { item.sourceOrder = index; });
+            items.forEach(function(item, index) {
+                if (!Number.isFinite(item.sourceOrder)) item.sourceOrder = index;
+            });
             if (!items.length) { working = false; setStatus(t('tryAgain')); updateUI(); toast(t('noItems'), 'err'); return; }
 
             var grouped = { quest: 0, vehicle: 0, system: 0 };
@@ -5473,7 +5510,7 @@
                 alreadyCount: alreadyCount,
                 processed: totalProcessed,
                 skipped: skipped.noMapping,
-                bundlesMarked: completedBundles,
+                bundlesMarked: completedBundleCount,
                 quest: grouped.quest,
                 vehicle: grouped.vehicle,
                 system: grouped.system,
@@ -5506,7 +5543,7 @@
                 '\n--- RESULT ---\n' +
                 'Imported: ' + totalItems + '\n' +
                 'Processed: ' + totalProcessed + '\n' +
-                'Bundles marked from owned components: ' + completedBundles + '\n' +
+                'Bundles marked from owned components: ' + completedBundleCount + '\n' +
                 (hasExisting ? 'Locker compare: ' + newCount + ' new, ' + alreadyCount + ' already in locker\n' : '') +
                 'Imported by type: ' + kvList(byType) + '\n' +
                 '\n--- SKIPPED ---\n' +
@@ -5545,16 +5582,22 @@
                 var itemB = importedById[b];
                 var datedA = itemA && Number.isFinite(itemA.acquiredAt);
                 var datedB = itemB && Number.isFinite(itemB.acquiredAt);
-                var groupA = existingOrder[a] !== undefined ? 0 : (datedA ? 1 : 2);
-                var groupB = existingOrder[b] !== undefined ? 0 : (datedB ? 1 : 2);
+                var orderedA = itemA && Number.isFinite(itemA.sourceOrder);
+                var orderedB = itemB && Number.isFinite(itemB.sourceOrder);
+                var groupA = datedA ? 0 : (orderedA ? 1 : 2);
+                var groupB = datedB ? 0 : (orderedB ? 1 : 2);
                 if (groupA !== groupB) {return groupA - groupB;}
-                if (groupA === 0) {return existingOrder[a] - existingOrder[b];}
-                if (groupA === 1 && itemA.acquiredAt !== itemB.acquiredAt) {
+                if (groupA === 0 && itemA.acquiredAt !== itemB.acquiredAt) {
                     return itemB.acquiredAt - itemA.acquiredAt;
                 }
-                if (groupA === 2 && itemA && itemB && itemA.sourceOrder !== itemB.sourceOrder) {
+                if (groupA === 1 && itemA.sourceOrder !== itemB.sourceOrder) {
                     return itemB.sourceOrder - itemA.sourceOrder;
                 }
+                if (groupA === 2 && existingOrder[a] !== undefined && existingOrder[b] !== undefined) {
+                    return existingOrder[a] - existingOrder[b];
+                }
+                if (groupA === 2 && existingOrder[a] !== undefined) return -1;
+                if (groupA === 2 && existingOrder[b] !== undefined) return 1;
                 return Number(a) - Number(b);
             });
             ids = ids.map(Number);
