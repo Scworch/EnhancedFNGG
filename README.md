@@ -12,7 +12,7 @@ Allow the requested Tampermonkey grants and host access; the locker importer nee
 
 ## Import behavior
 
-Locker imports retain items already present on Fortnite.gg, re-sort them when Epic profile data is available, and include mapped built-in emotes. Newly imported items with Epic acquisition timestamps are ordered newest first; items without timestamps follow in reverse Epic profile order, placing the oldest items at the end. Completed bundles are positioned by their acquisition timestamp when available, or anchored near their components when it is not. Pet quest rewards are anchored beside their pet carrier and ordered by release season.
+Locker imports retain items already present on Fortnite.gg, re-sort them when Epic profile data is available, and include mapped built-in emotes. Newly imported items with Epic acquisition timestamps are ordered newest first; items without timestamps follow in reverse Epic profile order, placing the oldest items at the end. Large lockers are split into URL and POST blocks: the older block is applied first, then the newer block, without changing the order inside either block. Completed bundles are positioned by their acquisition timestamp when available, or anchored near their components when it is not. Pet quest rewards are anchored beside their pet carrier and ordered by release season.
 
 When the compressed import would exceed a safe URL length, the script imports a URL-safe first part, then uses Fortnite.gg's supported locker-add POST for the missing IDs in order. It saves the continuation before navigating, can resume after an interrupted POST, and verifies the complete locker contents and order before finishing.
 

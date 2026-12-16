@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.12
+// @version      0.13.13
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3172,7 +3172,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.12';
+    var VERSION = '0.13.13';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3561,7 +3561,8 @@
         var bestB64 = '';
         while (low <= high) {
             var candidateCount = Math.floor((low + high) / 2);
-            var candidateB64 = encodeImportIds(ids.slice(0, candidateCount), created);
+            var candidateIds = ids.slice(ids.length - candidateCount);
+            var candidateB64 = encodeImportIds(candidateIds, created);
             var candidateUrl = lockerUrl + '&import=' + candidateB64;
             if (candidateUrl.length <= MAX_IMPORT_URL_LENGTH) {
                 bestCount = candidateCount;
@@ -3573,13 +3574,16 @@
         }
         while (bestCount > 0 && (lockerUrl + '&import=' + bestB64).length > MAX_IMPORT_URL_LENGTH) {
             bestCount--;
-            bestB64 = encodeImportIds(ids.slice(0, bestCount), created);
+            bestB64 = encodeImportIds(ids.slice(ids.length - bestCount), created);
         }
         if (!bestCount) return null;
+        var firstIds = ids.slice(ids.length - bestCount);
+        var continuationIds = ids.slice(0, ids.length - bestCount);
         return {
             url: lockerUrl + '&import=' + bestB64,
             firstCount: bestCount,
-            chunked: true
+            chunked: true,
+            expectedIds: firstIds.concat(continuationIds)
         };
     }
 
@@ -6245,9 +6249,10 @@
             var lockerUrl = 'https://fortnite.gg/locker?id=' + fnggId;
             var importChunk = buildImportChunk(ids, created, lockerUrl);
             var useChunkedImport = importChunk && importChunk.chunked;
+            var expectedImportIds = useChunkedImport ? importChunk.expectedIds : ids;
             if (
                 !importChunk ||
-                (useChunkedImport && ids.slice(importChunk.firstCount).join(',').length > 512000)
+                (useChunkedImport && expectedImportIds.slice(importChunk.firstCount).join(',').length > 512000)
             ) {
                 setStatus(t('lockerTooLarge'));
                 toast(t('lockerTooLarge') + ' (' + items.length + ')', 'err');
@@ -6279,7 +6284,7 @@
             $('smodal').dataset.url = importUrl;
             $('smodal').dataset.chunkedImport = useChunkedImport ? 'true' : 'false';
             $('smodal').dataset.lockerId = fnggId;
-            $('smodal').dataset.expectedIds = useChunkedImport ? ids.join(',') : '';
+            $('smodal').dataset.expectedIds = useChunkedImport ? expectedImportIds.join(',') : '';
             $('smodal').dataset.firstCount = useChunkedImport ? String(firstCount) : '';
             $('smodal').dataset.autoLogout = shouldAutoLogout ? 'true' : 'false';
             $('smodal').dataset.lockerurl = lockerUrl;
