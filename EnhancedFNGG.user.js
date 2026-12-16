@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.2
+// @version      0.13.3
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3173,7 +3173,7 @@
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
     var VERSION = '4.1.1';
-    var GF_URL = 'https://greasyfork.org/en/scripts/563780-fortnite-gg-locker-importer';
+    var UPDATE_URL = 'https://raw.githubusercontent.com/Scworch/EnhancedFNGG/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
     var REQUEST_TIMEOUT = 20000;
@@ -3995,7 +3995,7 @@
         if (!foot || $('fngg-upd')) {return;}
         var a = document.createElement('a');
         a.id = 'fngg-upd';
-        a.href = GF_URL;
+        a.href = UPDATE_URL;
         a.target = '_blank';
         a.textContent = t('updateAvail');
         a.style.color = '#f0db4f';
@@ -4016,7 +4016,7 @@
         var last = parseInt(GM_getValue('lastUpdateCheck', '0'), 10) || 0;
         if (Date.now() - last < UPDATE_CHECK_INTERVAL) {return;}
         GM_setValue('lastUpdateCheck', String(Date.now()));
-        http('GET', 'https://greasyfork.org/scripts/563780/code/script.meta.js').then(function(r) {
+        http('GET', UPDATE_URL).then(function(r) {
             if (r.status !== 200 || typeof r.data !== 'string') {return;}
             var m = r.data.match(/@version\s+([\d.]+)/);
             if (!m || !validVersion(m[1])) {return;}
