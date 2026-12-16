@@ -12,7 +12,7 @@ Allow the requested Tampermonkey grants and host access; the locker importer nee
 
 ## Import behavior
 
-Locker imports preserve items already present on Fortnite.gg, include mapped built-in emotes, and order dated items by Epic's acquisition timestamp (older first). If Epic does not provide a timestamp, existing locker order is retained and newly imported items use ascending Fortnite.gg IDs as a fallback. A bundle recorded by the extension is also included when all of its recorded components are in the resulting locker.
+Locker imports preserve items already present on Fortnite.gg and include mapped built-in emotes. Newly imported items with Epic acquisition timestamps are ordered newest first; items without timestamps follow in reverse Epic profile order, placing the oldest items at the end. A bundle recorded by the extension is also included when all of its recorded components are in the resulting locker.
 
 Shop prices are read from the current, non-struck price text. Existing implausible prices are excluded from totals; the importer repairs them only when it can safely separate a concatenated current price from the listed original price, or when the offer's current price is visible again.
 

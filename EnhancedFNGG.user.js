@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.3
+// @version      0.13.4
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -5430,6 +5430,7 @@
                     });
                 });
             }
+            items.forEach(function(item, index) { item.sourceOrder = index; });
             if (!items.length) { working = false; setStatus(t('tryAgain')); updateUI(); toast(t('noItems'), 'err'); return; }
 
             var grouped = { quest: 0, vehicle: 0, system: 0 };
@@ -5544,12 +5545,15 @@
                 var itemB = importedById[b];
                 var datedA = itemA && Number.isFinite(itemA.acquiredAt);
                 var datedB = itemB && Number.isFinite(itemB.acquiredAt);
-                var groupA = datedA ? 1 : (existingOrder[a] !== undefined ? 0 : 2);
-                var groupB = datedB ? 1 : (existingOrder[b] !== undefined ? 0 : 2);
+                var groupA = existingOrder[a] !== undefined ? 0 : (datedA ? 1 : 2);
+                var groupB = existingOrder[b] !== undefined ? 0 : (datedB ? 1 : 2);
                 if (groupA !== groupB) {return groupA - groupB;}
                 if (groupA === 0) {return existingOrder[a] - existingOrder[b];}
                 if (groupA === 1 && itemA.acquiredAt !== itemB.acquiredAt) {
-                    return itemA.acquiredAt - itemB.acquiredAt;
+                    return itemB.acquiredAt - itemA.acquiredAt;
+                }
+                if (groupA === 2 && itemA && itemB && itemA.sourceOrder !== itemB.sourceOrder) {
+                    return itemB.sourceOrder - itemA.sourceOrder;
                 }
                 return Number(a) - Number(b);
             });
