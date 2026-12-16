@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.6
+// @version      0.13.7
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -63,7 +63,6 @@
     const MAX_ATTEMPTS = 3;
     const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
     const MAX_OFFER_PRICE = 100000;
-    const MAX_IMPORT_URL_LENGTH = 7000;
 
     let settings = readSettings();
     let renderTimer = 0;
@@ -3178,6 +3177,7 @@
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
     var REQUEST_TIMEOUT = 20000;
+    var MAX_IMPORT_URL_LENGTH = 7000;
     var HTTP_RETRIES = 2;
     var AUTO_LOGOUT_DELAY = 2000;
     var COSMETICS_CACHE_TTL = 86400000;
