@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.16
+// @version      0.13.17
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -60,6 +60,7 @@
     };
     const REQUEST_TIMEOUT_MS = 15000;
     const REQUEST_DELAY_MS = 700;
+    const METADATA_CONCURRENCY = 4;
     const MAX_ATTEMPTS = 3;
     const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
     const MAX_OFFER_PRICE = 100000;
@@ -1320,43 +1321,55 @@
                 });
                 updateLockerControls();
                 let added = 0;
-                for (const id of addableIds) {
-                    const existing = data.entries[id];
-                    const card = [...document.querySelectorAll('.locker-items .item-icon')]
-                        .find(item => lockerItemId(item) === id);
-                    const name = card?.querySelector('.item-icon-name')?.textContent.trim() || `Предмет ${id}`;
-                    lockerRangeProgress.current = added + 1;
-                    lockerRangeProgress.name = name;
+                const cardsById = new Map(
+                    [...document.querySelectorAll('.locker-items .item-icon')]
+                        .map(card => [lockerItemId(card), card])
+                        .filter(([id]) => id)
+                );
+                for (let start = 0; start < addableIds.length; start += METADATA_CONCURRENCY) {
+                    const batchIds = addableIds.slice(start, start + METADATA_CONCURRENCY);
+                    lockerRangeProgress.current = start + 1;
+                    const firstCard = cardsById.get(batchIds[0]);
+                    lockerRangeProgress.name =
+                        firstCard?.querySelector('.item-icon-name')?.textContent.trim() || `Предмет ${batchIds[0]}`;
                     updateLockerControls();
-                    const metadata = existing &&
-                        CATEGORY_ORDER.includes(existing.category) &&
-                        existing.category !== 'Uncategorized' &&
-                        (existing.kind !== 'bundle' || (Array.isArray(existing.components) && existing.components.length)) &&
-                        hasKnownOfferPrice(existing)
-                        ? { category: existing.category, components: existing.components || [] }
-                        : await fetchOfferMetadata(id, () => {});
-                    const offer = {
-                        id,
-                        name,
-                        kind: metadata.category === 'Bundles' ? 'bundle' : 'item',
-                        category: metadata.category,
-                        price: metadata.price ?? existing?.price ?? 0,
-                        priceKnown: true,
-                        components: [...metadata.components],
-                        source: 'free'
-                    };
-                    validateOffer(offer);
-                    if (existing) {
-                        Object.assign(existing, offer);
-                        existing.addedAt = existing.addedAt || new Date().toISOString();
-                    } else {
-                        saveSuccessfulEntry(data, offer);
-                    }
+                    const batch = await Promise.all(batchIds.map(async id => {
+                        const existing = data.entries[id];
+                        const metadata = existing &&
+                            CATEGORY_ORDER.includes(existing.category) &&
+                            existing.category !== 'Uncategorized' &&
+                            (existing.kind !== 'bundle' || (Array.isArray(existing.components) && existing.components.length)) &&
+                            hasKnownOfferPrice(existing)
+                            ? { category: existing.category, components: existing.components || [] }
+                            : await fetchOfferMetadata(id, () => {});
+                        const card = cardsById.get(id);
+                        const name = card?.querySelector('.item-icon-name')?.textContent.trim() || `Предмет ${id}`;
+                        const offer = {
+                            id,
+                            name,
+                            kind: metadata.category === 'Bundles' ? 'bundle' : 'item',
+                            category: metadata.category,
+                            price: metadata.price ?? existing?.price ?? 0,
+                            priceKnown: true,
+                            components: [...metadata.components],
+                            source: 'free'
+                        };
+                        validateOffer(offer);
+                        return { existing, offer };
+                    }));
+                    batch.forEach(({ existing, offer }) => {
+                        if (existing) {
+                            Object.assign(existing, offer);
+                            existing.addedAt = existing.addedAt || new Date().toISOString();
+                        } else {
+                            saveSuccessfulEntry(data, offer);
+                        }
+                    });
                     writeData(data);
-                    added++;
+                    added += batch.length;
                     lockerRangeProgress.completed = added;
+                    lockerRangeProgress.current = added;
                     updateLockerControls();
-                    if (added < addableIds.length) await delay(REQUEST_DELAY_MS);
                 }
                 notify(`Добавлено в список расширения бесплатно: ${added}.`, 'success');
                 lockerRange = { selecting: false, firstId: null, lastId: null, ids: [] };
@@ -1802,7 +1815,6 @@
                     offer.kind = metadata.category === 'Bundles' ? 'bundle' : 'item';
                     offer.components = metadata.components;
                     writeData(data);
-                    await delay(REQUEST_DELAY_MS);
                 } catch (error) {
                     notify(error.message || `Не удалось получить сведения о предмете «${offer.name}».`, 'error');
                     setProgress(`Приостановлено перед добавлением «${offer.name}».`, operation.nextIndex, operation.items.length);
@@ -1832,7 +1844,6 @@
             writeData(data);
             updateLockerStats();
             setProgress(`Добавлено предложений: ${operation.nextIndex} из ${operation.items.length}.`, operation.nextIndex, operation.items.length);
-            await delay(REQUEST_DELAY_MS);
         }
 
         data.operation = null;
@@ -3172,7 +3183,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.16';
+    var VERSION = '0.13.17';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
