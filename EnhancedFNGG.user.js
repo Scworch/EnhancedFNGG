@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.17
+// @version      0.13.18
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3183,7 +3183,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.17';
+    var VERSION = '0.13.18';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3640,6 +3640,94 @@
             expectedIds,
             'Fortnite.gg не подтвердил полный импорт в заданном порядке. Проверьте шкафчик перед повторной попыткой.'
         );
+    }
+
+    function sortLockerImportIds(ids, importedById, existingOrder) {
+        var sortedIds = ids.slice();
+        function sortDate(item) {
+            return item && Number.isFinite(item.acquiredAt)
+                ? item.acquiredAt
+                : (item && Number.isFinite(item.sortAt) ? item.sortAt : null);
+        }
+        function sortGroup(item, date) {
+            return date !== null ? 0
+                : (item && Number.isFinite(item.releaseOrder) ? 1
+                    : (item && Number.isFinite(item.sourceOrder) ? 2 : 3));
+        }
+        function compareDescending(valueA, valueB) {
+            var finiteA = Number.isFinite(valueA);
+            var finiteB = Number.isFinite(valueB);
+            if (finiteA && finiteB && valueA !== valueB) return valueB - valueA;
+            if (finiteA !== finiteB) return finiteA ? -1 : 1;
+            return 0;
+        }
+        sortedIds.sort(function(a, b) {
+            var itemA = importedById[a];
+            var itemB = importedById[b];
+            var dateA = sortDate(itemA);
+            var dateB = sortDate(itemB);
+            var groupA = sortGroup(itemA, dateA);
+            var groupB = sortGroup(itemB, dateB);
+            if (groupA !== groupB) return groupA - groupB;
+            if (groupA === 0) {
+                var dateOrder = compareDescending(dateA, dateB);
+                if (dateOrder) return dateOrder;
+            }
+            if (groupA === 1) {
+                var releaseOrder = compareDescending(itemA.releaseOrder, itemB.releaseOrder);
+                if (releaseOrder) return releaseOrder;
+            }
+            if (groupA === 1 || groupA === 2 || groupA === 0) {
+                var sourceOrder = compareDescending(
+                    itemA && itemA.sourceOrder,
+                    itemB && itemB.sourceOrder
+                );
+                if (sourceOrder) return sourceOrder;
+            }
+            if (groupA === 3) {
+                var hasExistingA = existingOrder[a] !== undefined;
+                var hasExistingB = existingOrder[b] !== undefined;
+                if (hasExistingA && hasExistingB && existingOrder[a] !== existingOrder[b]) {
+                    return existingOrder[a] - existingOrder[b];
+                }
+                if (hasExistingA !== hasExistingB) return hasExistingA ? -1 : 1;
+            }
+            var numericOrder = Number(a) - Number(b);
+            return numericOrder || (a < b ? -1 : (a > b ? 1 : 0));
+        });
+
+        var anchoredById = Object.create(null);
+        var anchoredTo = Object.create(null);
+        sortedIds.forEach(function(id) {
+            var item = importedById[id];
+            if (!item || item.anchorId == null || String(item.anchorId) === String(id)) return;
+            var anchorId = String(item.anchorId);
+            if (!Object.prototype.hasOwnProperty.call(importedById, anchorId)) return;
+            var anchor = importedById[anchorId];
+            var itemDate = sortDate(item);
+            var anchorDate = sortDate(anchor);
+            if (
+                sortGroup(item, itemDate) !== sortGroup(anchor, anchorDate) ||
+                (itemDate !== null && itemDate !== anchorDate)
+            ) return;
+            if (!anchoredById[anchorId]) anchoredById[anchorId] = [];
+            anchoredById[anchorId].push(id);
+            anchoredTo[id] = true;
+        });
+
+        var orderedIds = [];
+        var placed = Object.create(null);
+        function placeWithAnchors(id) {
+            if (placed[id]) return;
+            placed[id] = true;
+            orderedIds.push(id);
+            (anchoredById[id] || []).forEach(placeWithAnchors);
+        }
+        sortedIds.forEach(function(id) {
+            if (!anchoredTo[id]) placeWithAnchors(id);
+        });
+        sortedIds.forEach(placeWithAnchors);
+        return orderedIds;
     }
 
     async function resumeChunkedLockerImport(state) {
@@ -6287,40 +6375,7 @@
                     ids.push(id);
                 }
             });
-            ids.sort(function(a, b) {
-                var itemA = importedById[a];
-                var itemB = importedById[b];
-                var dateA = itemA && Number.isFinite(itemA.acquiredAt)
-                    ? itemA.acquiredAt
-                    : (itemA && Number.isFinite(itemA.sortAt) ? itemA.sortAt : null);
-                var dateB = itemB && Number.isFinite(itemB.acquiredAt)
-                    ? itemB.acquiredAt
-                    : (itemB && Number.isFinite(itemB.sortAt) ? itemB.sortAt : null);
-                var datedA = dateA !== null;
-                var datedB = dateB !== null;
-                var orderedA = itemA && Number.isFinite(itemA.sourceOrder);
-                var orderedB = itemB && Number.isFinite(itemB.sourceOrder);
-                var releasedA = itemA && Number.isFinite(itemA.releaseOrder);
-                var releasedB = itemB && Number.isFinite(itemB.releaseOrder);
-                var groupA = datedA ? 0 : (releasedA ? 1 : (orderedA ? 2 : 3));
-                var groupB = datedB ? 0 : (releasedB ? 1 : (orderedB ? 2 : 3));
-                if (groupA !== groupB) {return groupA - groupB;}
-                if (groupA === 0 && dateA !== dateB) return dateB - dateA;
-                if (itemA && itemA.anchorId === String(b)) return 1;
-                if (itemB && itemB.anchorId === String(a)) return -1;
-                if (groupA === 1 && itemA.releaseOrder !== itemB.releaseOrder) {
-                    return itemB.releaseOrder - itemA.releaseOrder;
-                }
-                if ((groupA === 1 || groupA === 2) && itemA.sourceOrder !== itemB.sourceOrder) {
-                    return itemB.sourceOrder - itemA.sourceOrder;
-                }
-                if (groupA === 3 && existingOrder[a] !== undefined && existingOrder[b] !== undefined) {
-                    return existingOrder[a] - existingOrder[b];
-                }
-                if (groupA === 3 && existingOrder[a] !== undefined) return -1;
-                if (groupA === 3 && existingOrder[b] !== undefined) return 1;
-                return Number(a) - Number(b);
-            });
+            ids = sortLockerImportIds(ids, importedById, existingOrder);
             ids = ids.map(Number);
 
             var lockerUrl = 'https://fortnite.gg/locker?id=' + fnggId;
