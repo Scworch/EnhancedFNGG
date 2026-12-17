@@ -6119,6 +6119,7 @@
 
             var ap = ar.data && ar.data.profileChanges && ar.data.profileChanges[0] ? ar.data.profileChanges[0].profile : null;
             var ai = (ap && ap.items) || {};
+            var created = ap && ap.created ? ap.created.split('T')[0] : '2017-01-01';
 
             setStatus(t('loadingBanners'));
             var ci = {};
