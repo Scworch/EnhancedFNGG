@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.15
+// @version      0.13.16
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3172,7 +3172,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.15';
+    var VERSION = '0.13.16';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3646,7 +3646,7 @@
             }
             var lockerId = new URLSearchParams(location.search).get('id');
             if (String(lockerId) !== String(state.lockerId)) {
-                throw new Error('Продолжение импорта остановлено: открыт другой шкафчик. Проверьте содержимое перед повтором.');
+                return { deferred: true };
             }
 
             var expectedIds = state.expectedIds;
@@ -3687,8 +3687,10 @@
                             (deleteResponse ? ' (HTTP ' + deleteResponse.status + ').' : '.'));
                     }
                 }
-                for (var start = 0; start < expectedIds.length; start += 500) {
-                    var batch = expectedIds.slice(start, start + 500);
+                // Adding a batch places it before the current items, so rebuild from the end.
+                for (var end = expectedIds.length; end > 0; end -= 500) {
+                    var start = Math.max(0, end - 500);
+                    var batch = expectedIds.slice(start, end);
                     var rebuildResponse = await unsafeWindow.api('/locker', {
                         method: 'POST',
                         body: 'add=' + encodeURIComponent(batch.join(','))
@@ -6433,7 +6435,7 @@
                 var chunkedState = JSON.parse(savedChunkedImport);
                 var resumeResult = await resumeChunkedLockerImport(chunkedState);
                 if (resumeResult.redirected) return;
-                chunkedImportError = resumeResult.error;
+                if (!resumeResult.deferred) {chunkedImportError = resumeResult.error;}
             } catch(error) {
                 chunkedImportError = error && error.message
                     ? error.message
