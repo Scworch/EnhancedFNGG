@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.20
+// @version      0.14.0
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
 // @homepageURL  https://github.com/ItsReepze/fngg-locker-importer
-// @updateURL    https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js
-// @downloadURL  https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js
+// @updateURL    https://raw.githubusercontent.com/Scworch/EnhancedFNGG/refs/heads/main/EnhancedFNGG.user.js
+// @downloadURL  https://raw.githubusercontent.com/Scworch/EnhancedFNGG/refs/heads/main/EnhancedFNGG.user.js
 // @match        https://fortnite.gg/*
 // @match        https://www.fortnite.com/item-shop*
 // @run-at       document-idle
@@ -3182,8 +3182,8 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.20';
-    var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
+    var VERSION = '0.14.0';
+    var UPDATE_URL = 'https://raw.githubusercontent.com/Scworch/EnhancedFNGG/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
     var REQUEST_TIMEOUT = 20000;
