@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.19
+// @version      0.13.20
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3182,7 +3182,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.19';
+    var VERSION = '0.13.20';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
