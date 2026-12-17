@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.14.0
+// @version      0.14.1
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -3182,7 +3182,7 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.14.0';
+    var VERSION = '0.14.1';
     var UPDATE_URL = 'https://raw.githubusercontent.com/Scworch/EnhancedFNGG/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
@@ -3191,7 +3191,7 @@
     var HTTP_RETRIES = 2;
     var AUTO_LOGOUT_DELAY = 2000;
     var COSMETICS_CACHE_TTL = 86400000;
-    var COSMETICS_SCHEMA_VERSION = '3';
+    var COSMETICS_SCHEMA_VERSION = '4';
     var UPDATE_CHECK_INTERVAL = 86400000;
     var LOCALES_BASE = 'https://raw.githubusercontent.com/ItsReepze/fngg-locker-importer/main/locales/';
     var LOCALES_CACHE_TTL = 604800000;
@@ -5946,11 +5946,21 @@
     function cosmeticReleaseOrder(item) {
         var introduction = item && item.introduction;
         if (!introduction) return null;
+        var backendOrder = Number(introduction.backendValue);
+        if (Number.isInteger(backendOrder) && backendOrder > 0) return backendOrder;
+
         var chapterMatch = String(introduction.chapter || '').match(/\d+/);
         var chapter = chapterMatch ? Number(chapterMatch[0]) : NaN;
         var seasonText = String(introduction.season || '').toUpperCase();
         var seasonMatch = seasonText.match(/\d+/);
-        var season = seasonText.indexOf('X') !== -1 ? 10 : (seasonMatch ? Number(seasonMatch[0]) : NaN);
+        var season;
+        if (/\bOG\b/.test(seasonText)) season = 50;
+        else if (/\bREMIX\b/.test(seasonText)) season = 60;
+        else if (/\bMINI(?:\s+SEASON)?\b/.test(seasonText)) {
+            season = 70 + (seasonMatch ? Number(seasonMatch[0]) : 1);
+        } else {
+            season = seasonText.indexOf('X') !== -1 ? 10 : (seasonMatch ? Number(seasonMatch[0]) : NaN);
+        }
         if (!Number.isInteger(chapter) || !Number.isInteger(season) || chapter < 1 || season < 1) return null;
         return chapter * 100 + season;
     }
