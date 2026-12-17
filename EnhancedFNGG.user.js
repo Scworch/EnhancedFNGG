@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Enhanced Fortnite.gg
 // @namespace    https://fortnite.gg/
-// @version      0.13.18
+// @version      0.13.19
 // @description  Инструменты шкафчика Fortnite.gg, импорт предметов и магазин Fortnite.com
 // @author       scworch
 // @contributor  ItsReepze
@@ -25,7 +25,6 @@
 // @connect      www.fortnite.gg
 // @connect      greasyfork.org
 // @connect      raw.githubusercontent.com
-// @require      https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js
 // ==/UserScript==
 
 (function () {
@@ -3183,12 +3182,11 @@
 
     if (location.hostname !== 'fortnite.gg' && location.hostname !== 'www.fortnite.gg') {return;}
 
-    var VERSION = '0.13.18';
+    var VERSION = '0.13.19';
     var UPDATE_URL = 'https://github.com/Scworch/EnhancedFNGG/raw/refs/heads/main/EnhancedFNGG.user.js';
     var SESSION_TIMEOUT = 7200000;
     var POLL_INTERVAL = 3000;
     var REQUEST_TIMEOUT = 20000;
-    var MAX_IMPORT_URL_LENGTH = 7000;
     var CHUNKED_IMPORT_KEY = 'fngg-chunked-import';
     var HTTP_RETRIES = 2;
     var AUTO_LOGOUT_DELAY = 2000;
@@ -3223,7 +3221,7 @@
             sessionExpired: 'Session expired, please reconnect', loginExpired: 'Login expired, please try again',
             epicFail: 'Couldn\u2019t connect to Epic', fnggLoginFirst: 'Please login to fortnite.gg first!',
             fnggUnreachable: 'fortnite.gg not reachable', fnggBlocked: 'fortnite.gg blocked the request (403). On Chrome, enable Developer Mode in Tampermonkey, or use Firefox. See the GitHub README.', noItems: 'No items found',
-            lockerTooLarge: 'Locker too large', pakoBlocked: 'Compression library blocked. Allow cdnjs.cloudflare.com and reload.',
+            lockerTooLarge: 'Locker too large',
             importFailed: 'Import failed, please try again',
             couldntCopy: 'Couldn\u2019t copy', reportCopied: 'Report copied!',
             settings: 'Settings', settingsGeneral: 'General', autoLogoutLbl: 'Auto-logout after import', autoLogoutDesc: 'Clears your Epic token once the import is done (recommended)',
@@ -3294,7 +3292,6 @@
             debugUnrecDesc: 'Skipped backend data (quests, tokens, schedules, vehicle parts) is summarized above. That’s normal. Anything listed below couldn’t be categorized and might be worth reporting.',
             debugByType: '📦 Imported by type',
             debugNoData: 'No data yet.', debugRunning: 'Running...',
-            diagPako: 'Compression library loaded', diagPakoBlocked: 'pako blocked, allow cdnjs.cloudflare.com',
             diagFnggLogin: 'Logged in to fortnite.gg', diagFnggNoLogin: 'Not logged in to fortnite.gg',
             diagEpicConn: 'Epic account connected', diagEpicNoConn: 'Epic account not connected', diagChecking: 'Checking APIs...',
             diagFnggOk: 'fortnite.gg API reachable', diagFnggBlocked: 'fortnite.gg API blocked (403). On Chrome, enable Tampermonkey Developer Mode or use Firefox.',
@@ -3549,57 +3546,6 @@
         }
     }
 
-    function encodeImportIds(ids, created) {
-        var diffs = [];
-        for (var i = 0; i < ids.length; i++) {
-            diffs.push(i === 0 ? ids[i] : ids[i] - ids[i - 1]);
-        }
-        var compressed = pako.deflateRaw(String(created) + ',' + diffs.join(','), { level: 9 });
-        var binary = '';
-        for (var offset = 0; offset < compressed.length; offset += 8192) {
-            binary += String.fromCharCode.apply(null, compressed.subarray(offset, offset + 8192));
-        }
-        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-    }
-
-    function buildImportChunk(ids, created, lockerUrl) {
-        var fullUrl = lockerUrl + '&import=' + encodeImportIds(ids, created);
-        if (fullUrl.length <= MAX_IMPORT_URL_LENGTH) {
-            return { url: fullUrl, firstCount: ids.length, chunked: false };
-        }
-
-        var low = 1;
-        var high = ids.length - 1;
-        var bestCount = 0;
-        var bestB64 = '';
-        while (low <= high) {
-            var candidateCount = Math.floor((low + high) / 2);
-            var candidateIds = ids.slice(ids.length - candidateCount);
-            var candidateB64 = encodeImportIds(candidateIds, created);
-            var candidateUrl = lockerUrl + '&import=' + candidateB64;
-            if (candidateUrl.length <= MAX_IMPORT_URL_LENGTH) {
-                bestCount = candidateCount;
-                bestB64 = candidateB64;
-                low = candidateCount + 1;
-            } else {
-                high = candidateCount - 1;
-            }
-        }
-        while (bestCount > 0 && (lockerUrl + '&import=' + bestB64).length > MAX_IMPORT_URL_LENGTH) {
-            bestCount--;
-            bestB64 = encodeImportIds(ids.slice(ids.length - bestCount), created);
-        }
-        if (!bestCount) return null;
-        var firstIds = ids.slice(ids.length - bestCount);
-        var continuationIds = ids.slice(0, ids.length - bestCount);
-        return {
-            url: lockerUrl + '&import=' + bestB64,
-            firstCount: bestCount,
-            chunked: true,
-            expectedIds: firstIds.concat(continuationIds)
-        };
-    }
-
     function parseLockerItems(html) {
         var match = html.match(/(?:window\.)?\bLockerItems\s*=\s*(\[[\s\S]*?\])\s*;/);
         if (!match) {
@@ -3625,13 +3571,6 @@
             var actualLength = Array.isArray(actualIds) ? actualIds.length : 0;
             throw new Error(errorMessage + ' Ожидалось: ' + expectedIds.length + ', получено: ' + actualLength + '.');
         }
-    }
-
-    function isExpectedLockerPrefix(actualIds, expectedIds, minimumLength) {
-        return Array.isArray(actualIds) &&
-            actualIds.length >= minimumLength &&
-            actualIds.length <= expectedIds.length &&
-            !actualIds.some(function(id, index) { return String(id) !== String(expectedIds[index]); });
     }
 
     function verifyImportedLocker(html, expectedIds) {
@@ -3730,26 +3669,57 @@
         return orderedIds;
     }
 
-    async function resumeChunkedLockerImport(state) {
+    async function resumeLockerImport(state) {
         try {
             if (
                 !state ||
-                !Array.isArray(state.expectedIds) ||
-                !Number.isInteger(state.firstCount) ||
-                state.firstCount < 1 ||
-                state.firstCount >= state.expectedIds.length ||
                 !state.lockerId ||
-                !state.lockerUrl
+                !state.lockerUrl ||
+                !Array.isArray(state.expectedIds)
             ) {
-                throw new Error('Сохранённые данные большого импорта повреждены. Запустите импорт заново.');
+                var invalidStateError = new Error('Сохранённые данные импорта повреждены. Запустите импорт заново.');
+                invalidStateError.discardContinuation = true;
+                throw invalidStateError;
             }
             var lockerId = new URLSearchParams(location.search).get('id');
             if (String(lockerId) !== String(state.lockerId)) {
                 return { deferred: true };
             }
+            if (state.strategy !== 'replace-v1' || !state.expectedIds.length) {
+                var outdatedStateError = new Error(
+                    state.strategy !== 'replace-v1'
+                        ? 'Старое продолжение импорта отменено. Запустите импорт заново, чтобы сохранить порядок.'
+                        : 'Сохранённые данные импорта повреждены. Запустите импорт заново.'
+                );
+                outdatedStateError.discardContinuation = true;
+                throw outdatedStateError;
+            }
 
-            var expectedIds = state.expectedIds;
-            var firstCount = state.firstCount;
+            var expectedIds = state.expectedIds.map(String);
+            var expectedSet = Object.create(null);
+            expectedIds.forEach(function(id) { expectedSet[id] = true; });
+            if (
+                expectedIds.some(function(id) {
+                    return !/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0;
+                }) ||
+                Object.keys(expectedSet).length !== expectedIds.length ||
+                expectedIds.join(',').length > 512000
+            ) {
+                var invalidIdsError = new Error('Список импорта некорректен или слишком велик для безопасного запроса.');
+                invalidIdsError.discardContinuation = true;
+                throw invalidIdsError;
+            }
+            var parsedLockerUrl = new URL(state.lockerUrl);
+            if (
+                parsedLockerUrl.protocol !== 'https:' ||
+                !/^(?:www\.)?fortnite\.gg$/.test(parsedLockerUrl.hostname) ||
+                parsedLockerUrl.pathname.replace(/\/+$/, '') !== '/locker' ||
+                parsedLockerUrl.searchParams.get('id') !== String(state.lockerId)
+            ) {
+                var invalidUrlError = new Error('Ссылка сохранённого импорта не совпадает с текущим шкафчиком.');
+                invalidUrlError.discardContinuation = true;
+                throw invalidUrlError;
+            }
             var pageFetch = unsafeWindow.fetch.bind(unsafeWindow);
             var currentResponse = await pageFetch(state.lockerUrl, {
                 method: 'GET',
@@ -3760,61 +3730,42 @@
                 throw new Error('Не удалось перечитать шкафчик перед продолжением (HTTP ' + currentResponse.status + ').');
             }
             var currentIds = parseLockerItems(await currentResponse.text());
-            if (!isExpectedLockerPrefix(currentIds, expectedIds, firstCount)) {
-                var expectedSet = Object.create(null);
-                expectedIds.forEach(function(id) { expectedSet[String(id)] = true; });
-                var canRebuild = Array.isArray(currentIds) &&
-                    currentIds.length <= expectedIds.length &&
-                    currentIds.every(function(id) { return expectedSet[String(id)]; });
-                if (!canRebuild) {
-                    var mismatchError = new Error(
-                        'Текущий шкафчик не соответствует сохранённому импорту. Продолжение отменено без изменений; запустите импорт заново.'
-                    );
-                    mismatchError.discardContinuation = true;
-                    throw mismatchError;
-                }
+            if (currentIds.join(',').length > 512000) {
+                var oversizedLockerError = new Error('Текущий шкафчик слишком велик для безопасного упорядочивания одним запросом.');
+                oversizedLockerError.discardContinuation = true;
+                throw oversizedLockerError;
+            }
+            var hasUnexpectedItems = currentIds.some(function(id) { return !expectedSet[String(id)]; });
+            if (hasUnexpectedItems) {
+                var mismatchError = new Error(
+                    'После подготовки импорта в шкафчик добавились другие предметы. Содержимое не менял; запустите импорт заново.'
+                );
+                mismatchError.discardContinuation = true;
+                throw mismatchError;
+            }
+            var alreadyMatches = currentIds.length === expectedIds.length &&
+                currentIds.every(function(id, index) { return String(id) === expectedIds[index]; });
+            if (!alreadyMatches) {
                 if (typeof unsafeWindow.api !== 'function') {
                     throw new Error('На странице недоступен API добавления предметов Fortnite.gg.');
                 }
                 if (currentIds.length) {
                     var deleteResponse = await unsafeWindow.api('/locker', {
                         method: 'POST',
-                        body: 'delete=' + encodeURIComponent(currentIds.join(','))
+                        body: 'delete=' + currentIds.join(',')
                     });
                     if (!deleteResponse || !deleteResponse.ok) {
-                        throw new Error('Fortnite.gg отклонил очистку частичного импорта' +
+                        throw new Error('Fortnite.gg отклонил очистку текущего шкафчика' +
                             (deleteResponse ? ' (HTTP ' + deleteResponse.status + ').' : '.'));
                     }
                 }
-                // Adding a batch places it before the current items, so rebuild from the end.
-                for (var end = expectedIds.length; end > 0; end -= 500) {
-                    var start = Math.max(0, end - 500);
-                    var batch = expectedIds.slice(start, end);
-                    var rebuildResponse = await unsafeWindow.api('/locker', {
-                        method: 'POST',
-                        body: 'add=' + encodeURIComponent(batch.join(','))
-                    });
-                    if (!rebuildResponse || !rebuildResponse.ok) {
-                        throw new Error('Fortnite.gg отклонил восстановление импорта' +
-                            (rebuildResponse ? ' (HTTP ' + rebuildResponse.status + ').' : '.'));
-                    }
-                }
-            } else {
-                var currentSet = Object.create(null);
-                currentIds.forEach(function(id) { currentSet[String(id)] = true; });
-                var missingIds = expectedIds.filter(function(id) { return !currentSet[String(id)]; });
-                if (missingIds.length) {
-                    if (typeof unsafeWindow.api !== 'function') {
-                        throw new Error('На странице недоступен API добавления предметов Fortnite.gg.');
-                    }
-                    var addResponse = await unsafeWindow.api('/locker', {
-                        method: 'POST',
-                        body: 'add=' + missingIds.join(',')
-                    });
-                    if (!addResponse || !addResponse.ok) {
-                        throw new Error('Fortnite.gg отклонил добавление второй части импорта' +
-                            (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
-                    }
+                var addResponse = await unsafeWindow.api('/locker', {
+                    method: 'POST',
+                    body: 'add=' + expectedIds.join(',')
+                });
+                if (!addResponse || !addResponse.ok) {
+                    throw new Error('Fortnite.gg отклонил запись упорядоченного списка' +
+                        (addResponse ? ' (HTTP ' + addResponse.status + ').' : '.'));
                 }
             }
 
@@ -5752,7 +5703,6 @@
                 var out = $('debug-diag');
                 out.innerHTML = t('debugRunning');
                 var lines = [];
-                lines.push(typeof pako !== 'undefined' ? '<span style="color:#4ade80">✓</span> '+t('diagPako') : '<span style="color:#ef4444">✗</span> '+t('diagPakoBlocked'));
                 var fnggLogin = location.href.match(/locker\?id=\d+/) || document.querySelector('a[href*="/locker?id="]');
                 lines.push(fnggLogin ? '<span style="color:#4ade80">✓</span> '+t('diagFnggLogin') : '<span style="color:#ef4444">✗</span> '+t('diagFnggNoLogin'));
                 lines.push(session ? '<span style="color:#4ade80">✓</span> '+t('diagEpicConn') : '<span style="color:#888">○</span> '+t('diagEpicNoConn'));
@@ -5793,13 +5743,7 @@
 
             $('contbtn').onclick = async function() {
                 var modalElement = $('smodal');
-                var url = modalElement.dataset.url;
-                if (!url) return;
-                if (modalElement.dataset.chunkedImport !== 'true') {
-                    modal('smodal', false);
-                    location.href = url;
-                    return;
-                }
+                if (!modalElement.dataset.lockerurl || !modalElement.dataset.expectedIds) return;
 
                 var button = $('contbtn');
                 button.disabled = true;
@@ -5809,19 +5753,19 @@
                     await GM_deleteValue('lastImportError');
                     await GM_setValue(CHUNKED_IMPORT_KEY, JSON.stringify({
                         status: 'pending',
+                        strategy: 'replace-v1',
                         lockerId: modalElement.dataset.lockerId,
                         lockerUrl: modalElement.dataset.lockerurl,
                         expectedIds: modalElement.dataset.expectedIds.split(','),
-                        firstCount: Number(modalElement.dataset.firstCount),
                         autoLogout: modalElement.dataset.autoLogout === 'true'
                     }));
                     modal('smodal', false);
-                    location.href = url;
+                    location.href = modalElement.dataset.lockerurl;
                 } catch(error) {
                     button.disabled = false;
                     button.textContent = t('continueBtn');
-                    toast(error.message || 'Не удалось начать большой импорт.', 'err');
-                    console.error('[FNGG Locker Importer] Could not start chunked import.', error);
+                    toast(error.message || 'Не удалось начать импорт.', 'err');
+                    console.error('[FNGG Locker Importer] Could not start import.', error);
                 }
             };
             var debugData = GM_getValue('debugData', null);
@@ -6134,13 +6078,6 @@
         working = true; updateUI();
 
         try {
-            if (typeof pako === 'undefined') {
-                setStatus(t('importLocker'));
-                toast(t('pakoBlocked'), 'err');
-                working = false; updateUI();
-                return;
-            }
-
             setStatus(t('checkingFngg'));
             var fnggId = null;
             var urlMatch = location.href.match(/locker\?id=(\d+)/);
@@ -6182,7 +6119,6 @@
 
             var ap = ar.data && ar.data.profileChanges && ar.data.profileChanges[0] ? ar.data.profileChanges[0].profile : null;
             var ai = (ap && ap.items) || {};
-            var created = (ap && ap.created) ? ap.created.split('T')[0] : '2017-01-01';
 
             setStatus(t('loadingBanners'));
             var ci = {};
@@ -6379,20 +6315,12 @@
             ids = ids.map(Number);
 
             var lockerUrl = 'https://fortnite.gg/locker?id=' + fnggId;
-            var importChunk = buildImportChunk(ids, created, lockerUrl);
-            var useChunkedImport = importChunk && importChunk.chunked;
-            var expectedImportIds = useChunkedImport ? importChunk.expectedIds : ids;
-            if (
-                !importChunk ||
-                (useChunkedImport && expectedImportIds.slice(importChunk.firstCount).join(',').length > 512000)
-            ) {
+            if (ids.join(',').length > 512000) {
                 setStatus(t('lockerTooLarge'));
                 toast(t('lockerTooLarge') + ' (' + items.length + ')', 'err');
                 working = false; updateUI();
                 return;
             }
-            var importUrl = importChunk.url;
-            var firstCount = importChunk.firstCount;
 
             if (totalProcessed > 500 && totalItems < totalProcessed * 0.2) {
                 toast(t('warnFewMatches'), 'err');
@@ -6410,14 +6338,10 @@
 
             var s = getSettings();
             var shouldAutoLogout = s.autoLogout === undefined || s.autoLogout;
-            if (useChunkedImport) await GM_deleteValue('pendingAutoLogout');
-            else if (shouldAutoLogout) GM_setValue('pendingAutoLogout', 'true');
+            await GM_deleteValue('pendingAutoLogout');
 
-            $('smodal').dataset.url = importUrl;
-            $('smodal').dataset.chunkedImport = useChunkedImport ? 'true' : 'false';
             $('smodal').dataset.lockerId = fnggId;
-            $('smodal').dataset.expectedIds = useChunkedImport ? expectedImportIds.join(',') : '';
-            $('smodal').dataset.firstCount = useChunkedImport ? String(firstCount) : '';
+            $('smodal').dataset.expectedIds = ids.join(',');
             $('smodal').dataset.autoLogout = shouldAutoLogout ? 'true' : 'false';
             $('smodal').dataset.lockerurl = lockerUrl;
             $('smodal').dataset.count = String(items.length);
@@ -6494,25 +6418,25 @@
                 backupsSame: 'Эта копия уже совпадает с текущим шкафчиком.'
             });
         }
-        var chunkedImportError = null;
+        var pendingImportError = null;
         var savedChunkedImport = GM_getValue(CHUNKED_IMPORT_KEY, null);
         if (savedChunkedImport) {
             try {
                 var chunkedState = JSON.parse(savedChunkedImport);
-                var resumeResult = await resumeChunkedLockerImport(chunkedState);
+                var resumeResult = await resumeLockerImport(chunkedState);
                 if (resumeResult.redirected) return;
-                if (!resumeResult.deferred) {chunkedImportError = resumeResult.error;}
+                if (!resumeResult.deferred) {pendingImportError = resumeResult.error;}
             } catch(error) {
-                chunkedImportError = error && error.message
+                pendingImportError = error && error.message
                     ? error.message
-                    : 'Не удалось продолжить большой импорт.';
+                    : 'Не удалось продолжить импорт.';
                 GM_deleteValue(CHUNKED_IMPORT_KEY);
             }
         }
         createUI();
         initChapterFilters();
-        if (chunkedImportError) {
-            setTimeout(function() { toast(chunkedImportError, 'err'); }, 250);
+        if (pendingImportError) {
+            setTimeout(function() { toast(pendingImportError, 'err'); }, 250);
         }
     }
 
